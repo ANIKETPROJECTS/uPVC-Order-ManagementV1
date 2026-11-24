@@ -23,6 +23,7 @@ import type {
   AdminSummary,
   AttachConfirmationRecordResponse,
   AuthSession,
+  BalancePaymentExportRowList,
   BalancePaymentRegisterList,
   BalancePaymentTransactions,
   CancelQrPrintJob200,
@@ -55,6 +56,7 @@ import type {
   DispatchOrderList,
   DispatchPlanUpdate,
   DispatchStatusUpdate,
+  ExportBalancePaymentHistoryParams,
   GetOperationsDashboardParams,
   GetOrderConfirmationVersionStatus200Item,
   GlassTrackingOrder,
@@ -1659,6 +1661,90 @@ export function useGetBalancePaymentRegister<TData = Awaited<ReturnType<typeof g
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetBalancePaymentRegisterQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getExportBalancePaymentHistoryUrl = (params?: ExportBalancePaymentHistoryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/payments/balance-register/export?${stringifiedParams}` : `/api/payments/balance-register/export`
+}
+
+/**
+ * @summary Export payment and refund history within optional date ranges
+ */
+export const exportBalancePaymentHistory = async (params?: ExportBalancePaymentHistoryParams, options?: Parameters<typeof customFetch>[1]): Promise<BalancePaymentExportRowList> => {
+
+  return customFetch<BalancePaymentExportRowList>(getExportBalancePaymentHistoryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getExportBalancePaymentHistoryQueryKey = (params?: ExportBalancePaymentHistoryParams,) => {
+    return [
+    `/api/payments/balance-register/export`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getExportBalancePaymentHistoryQueryOptions = <TData = Awaited<ReturnType<typeof exportBalancePaymentHistory>>, TError = ErrorType<void>>(params?: ExportBalancePaymentHistoryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportBalancePaymentHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getExportBalancePaymentHistoryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof exportBalancePaymentHistory>>> = ({ signal }) => exportBalancePaymentHistory(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof exportBalancePaymentHistory>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ExportBalancePaymentHistoryQueryResult = NonNullable<Awaited<ReturnType<typeof exportBalancePaymentHistory>>>
+export type ExportBalancePaymentHistoryQueryError = ErrorType<void>
+
+
+/**
+ * @summary Export payment and refund history within optional date ranges
+ */
+
+export function useExportBalancePaymentHistory<TData = Awaited<ReturnType<typeof exportBalancePaymentHistory>>, TError = ErrorType<void>>(
+ params?: ExportBalancePaymentHistoryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof exportBalancePaymentHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getExportBalancePaymentHistoryQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

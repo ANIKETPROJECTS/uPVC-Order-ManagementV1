@@ -13,6 +13,9 @@ import {
   CircleAlert,
   Clock3,
   CreditCard,
+  Download,
+  FileSpreadsheet,
+  FileText,
   Grid2X2,
   List,
   MapPin,
@@ -23,6 +26,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  exportBalancePaymentHistory,
   getGetBalancePaymentRegisterQueryKey,
   getGetBalancePaymentTransactionsQueryKey,
   useGetBalancePaymentRegister,
@@ -31,7 +35,9 @@ import {
 import type { BalancePaymentRegisterOrder, OrderPayment, OrderRefund, User } from '@workspace/api-client-react';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
-import { formatInr, formatIstDateTime } from '@/lib/formatters';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { formatInr, formatIstDate, formatIstDateTime } from '@/lib/formatters';
+import { useToast } from '@/hooks/use-toast';
 
 type PaymentState = 'all' | 'paid' | 'overpaid' | 'partial' | 'unpaid' | 'unpriced';
 type SortKey = 'createdAt' | 'balance' | 'orderValue' | 'netPaid' | 'clientName' | 'orderId';
@@ -235,6 +241,13 @@ export default function BalancePaymentPage({ user }: { user: User }) {
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportOrderFrom, setExportOrderFrom] = useState('');
+  const [exportOrderTo, setExportOrderTo] = useState('');
+  const [exportTransactionFrom, setExportTransactionFrom] = useState('');
+  const [exportTransactionTo, setExportTransactionTo] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const { toast } = useToast();
 
   const orders = register.data ?? [];
   const locations = useMemo(() => [...new Set(orders.map((order) => order.locationName).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [orders]);
@@ -283,18 +296,108 @@ export default function BalancePaymentPage({ user }: { user: User }) {
     setFromDate('');
     setToDate('');
   };
+  const invalidExportRange = (exportOrderFrom && exportOrderTo && exportOrderFrom > exportOrderTo)
+    || (exportTransactionFrom && exportTransactionTo && exportTransactionFrom > exportTransactionTo);
+  const exportHistory = async (format: 'excel' | 'pdf') => {
+    if (invalidExportRange) return;
+    setExporting(true);
+    try {
+      const rows = await exportBalancePaymentHistory({
+        orderDateFrom: exportOrderFrom || undefined,
+        orderDateTo: exportOrderTo || undefined,
+        transactionDateFrom: exportTransactionFrom || undefined,
+        transactionDateTo: exportTransactionTo || undefined,
+      });
+      if (rows.length === 0) {
+        toast({ title: 'No payment records in that range', description: 'Try widening or clearing one of the date ranges.' });
+        return;
+      }
+      const exportRows = rows.map((row) => ({
+        'Transaction type': row.type === 'receipt' ? 'Receipt' : 'Refund',
+        'Transaction ID': row.id,
+        'Order ID': row.orderId,
+        Client: row.clientName,
+        Location: row.locationName,
+        'Order created': formatIstDateTime(row.orderCreatedAt),
+        'Payment / refund date': row.type === 'refund' ? formatIstDate(row.transactionDate) : formatIstDateTime(row.transactionDate),
+        'Amount (INR)': row.amount,
+        Method: row.method ? methodLabel(row.method) : '',
+        Status: row.status,
+        Reference: row.reference || '',
+        Notes: row.notes || '',
+        'Recorded by': row.recordedBy,
+      }));
+      const rangeSuffix = [
+        exportOrderFrom || 'all',
+        exportOrderTo || 'all',
+        exportTransactionFrom || 'all',
+        exportTransactionTo || 'all',
+      ].join('-');
+      const filename = `payment-history-${rangeSuffix}`;
+      if (format === 'excel') {
+        const XLSX = await import('xlsx');
+        const worksheet = XLSX.utils.json_to_sheet(exportRows);
+        worksheet['!cols'] = [
+          { wch: 16 }, { wch: 30 }, { wch: 18 }, { wch: 24 }, { wch: 22 },
+          { wch: 24 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 14 },
+          { wch: 24 }, { wch: 36 }, { wch: 22 },
+        ];
+        const workbook = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(workbook, worksheet, 'Payment History');
+        XLSX.writeFile(workbook, `${filename}.xlsx`);
+      } else {
+        const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+          import('jspdf'),
+          import('jspdf-autotable'),
+        ]);
+        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        pdf.setFontSize(17);
+        pdf.text('Payment History', 14, 15);
+        pdf.setFontSize(9);
+        const selectedRanges = [
+          `Order created: ${exportOrderFrom || 'any'} to ${exportOrderTo || 'any'}`,
+          `Payment/refund date: ${exportTransactionFrom || 'any'} to ${exportTransactionTo || 'any'}`,
+        ];
+        pdf.text(selectedRanges.join('  |  '), 14, 22);
+        autoTable(pdf, {
+          head: [['Type', 'Transaction ID', 'Order ID', 'Client', 'Location', 'Order created', 'Payment/refund date', 'Amount (INR)', 'Method', 'Status', 'Reference', 'Notes', 'Recorded by']],
+          body: exportRows.map((row) => [
+            row['Transaction type'], row['Transaction ID'], row['Order ID'], row.Client,
+            row.Location, row['Order created'], row['Payment / refund date'],
+            row['Amount (INR)'].toLocaleString('en-IN'), row.Method, row.Status,
+            row.Reference, row.Notes, row['Recorded by'],
+          ]),
+          startY: 28,
+          styles: { fontSize: 7, cellPadding: 2, overflow: 'linebreak' },
+          headStyles: { fillColor: [13, 111, 97] },
+          margin: { left: 10, right: 10 },
+        });
+        pdf.save(`${filename}.pdf`);
+      }
+      toast({ title: `${format === 'excel' ? 'Excel' : 'PDF'} downloaded`, description: `${rows.length} payment and refund records exported.` });
+      setExportOpen(false);
+    } catch (error) {
+      toast({
+        title: 'Payment history export failed',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
 
-  return <AppShell user={user} title="Balance & payment register" eyebrow="Finance workspace">
+  return <AppShell user={user} title="Payment History" eyebrow="Finance workspace">
     <main className="mx-auto w-full max-w-[1500px] space-y-5 pb-10" data-testid="page-balance-payment">
       <section className="relative overflow-hidden rounded-2xl border border-primary/20 bg-card px-5 py-5 shadow-sm sm:px-7 sm:py-6" data-testid="panel-balance-register-intro">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full border-[30px] border-primary/[.055]" />
         <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-end">
           <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/[.07] px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.16em] text-primary"><CreditCard size={12} /> All-order register</div>
-            <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[32px]">Balance &amp; payment register</h1>
-            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-muted-foreground">Every order, from first quotation through installed. Reconcile lifetime receipts and refunds against the order value.</p>
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/[.07] px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.16em] text-primary"><CreditCard size={12} /> All-order history</div>
+            <h1 className="font-display text-2xl font-bold tracking-tight sm:text-[32px]">Payment History</h1>
+            <p className="mt-1.5 max-w-2xl text-xs leading-5 text-muted-foreground">Review receipts and refunds across every order, and download records for selected date ranges.</p>
           </div>
-          <div className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-background/75 px-3 py-2 text-[10px] font-medium text-muted-foreground lg:self-auto"><ShieldCheck size={14} className="text-primary" />History is all-time; dates filter orders</div>
+          <div className="inline-flex items-center gap-2 self-start rounded-lg border border-border bg-background/75 px-3 py-2 text-[10px] font-medium text-muted-foreground lg:self-auto"><ShieldCheck size={14} className="text-primary" />List dates filter orders · exports have separate ranges</div>
         </div>
       </section>
 
@@ -326,6 +429,7 @@ export default function BalancePaymentPage({ user }: { user: User }) {
                   <button type="button" onClick={() => setView('list')} aria-pressed={view === 'list'} className={`grid size-8 place-items-center rounded-md ${view === 'list' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`} aria-label="List view" data-testid="button-balance-list-view"><List size={15} /></button>
                   <button type="button" onClick={() => setView('grid')} aria-pressed={view === 'grid'} className={`grid size-8 place-items-center rounded-md ${view === 'grid' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`} aria-label="Grid view" data-testid="button-balance-grid-view"><Grid2X2 size={14} /></button>
                 </div>
+                <Button type="button" variant="outline" size="sm" onClick={() => setExportOpen(true)} data-testid="button-open-payment-history-export"><Download size={14} />Export</Button>
               </div>
             </div>
             <div className="mt-3 flex flex-wrap items-end gap-2.5">
@@ -362,6 +466,32 @@ export default function BalancePaymentPage({ user }: { user: User }) {
           </div>}
         </section>
       </>}
+      <Dialog open={exportOpen} onOpenChange={setExportOpen}>
+        <DialogContent className="max-w-2xl" data-testid="dialog-payment-history-export">
+          <DialogHeader>
+            <DialogTitle>Download payment history</DialogTitle>
+            <DialogDescription>Choose optional order and transaction date ranges. Leave a range blank to include all dates for that type.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <section className="space-y-3 rounded-xl border border-border p-4" aria-label="Order creation date range">
+              <div><h3 className="text-sm font-semibold">Order creation dates</h3><p className="mt-1 text-xs text-muted-foreground">Limits the orders included.</p></div>
+              <label className="block space-y-1 text-xs font-medium"><span>From</span><input type="date" value={exportOrderFrom} max={exportOrderTo || undefined} onChange={(event) => setExportOrderFrom(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2" data-testid="input-export-order-date-from" /></label>
+              <label className="block space-y-1 text-xs font-medium"><span>To</span><input type="date" value={exportOrderTo} min={exportOrderFrom || undefined} onChange={(event) => setExportOrderTo(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2" data-testid="input-export-order-date-to" /></label>
+            </section>
+            <section className="space-y-3 rounded-xl border border-border p-4" aria-label="Payment and refund date range">
+              <div><h3 className="text-sm font-semibold">Payment and refund dates</h3><p className="mt-1 text-xs text-muted-foreground">Limits the transactions included.</p></div>
+              <label className="block space-y-1 text-xs font-medium"><span>From</span><input type="date" value={exportTransactionFrom} max={exportTransactionTo || undefined} onChange={(event) => setExportTransactionFrom(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2" data-testid="input-export-transaction-date-from" /></label>
+              <label className="block space-y-1 text-xs font-medium"><span>To</span><input type="date" value={exportTransactionTo} min={exportTransactionFrom || undefined} onChange={(event) => setExportTransactionTo(event.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2" data-testid="input-export-transaction-date-to" /></label>
+            </section>
+          </div>
+          {invalidExportRange && <p className="text-xs text-destructive" role="alert">Each end date must be on or after its start date.</p>}
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
+            <Button type="button" variant="outline" onClick={() => setExportOpen(false)} disabled={exporting}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => void exportHistory('excel')} disabled={exporting || Boolean(invalidExportRange)} data-testid="button-export-payment-history-excel">{exporting ? <RefreshCw className="animate-spin" size={14} /> : <FileSpreadsheet size={14} />}Excel</Button>
+            <Button type="button" onClick={() => void exportHistory('pdf')} disabled={exporting || Boolean(invalidExportRange)} data-testid="button-export-payment-history-pdf">{exporting ? <RefreshCw className="animate-spin" size={14} /> : <FileText size={14} />}PDF</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </main>
   </AppShell>;
 }

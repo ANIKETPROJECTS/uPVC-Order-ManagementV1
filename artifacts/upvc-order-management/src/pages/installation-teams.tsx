@@ -19,7 +19,7 @@ import { useToast } from '@/hooks/use-toast';
 
 type DraftSubteam = { id?: string; name: string; memberIds: string[] };
 type TeamSort = 'name' | 'recent' | 'members';
-type Member = { id: string; name: string; username: string; roleName: string };
+type Member = { id: string; name: string; username?: string; roleName?: string; phone?: string };
 
 const canAccessTeams = (user: User, edit = false) =>
   user.roleId === 'master-admin' || user.permissions?.installation === 'edit' ||
@@ -59,14 +59,14 @@ function MemberPicker({ members, selected, onChange, label }: {
       })}
     </div>}
     {visibleMembers.length === 0
-      ? <p className="rounded-xl border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">{members.length ? 'No eligible users match this search.' : 'No eligible Installation users are available.'}</p>
+      ? <p className="rounded-xl border border-dashed border-border bg-muted/30 p-4 text-xs text-muted-foreground">{members.length ? 'No eligible members match this search.' : 'No team members have been added yet.'}</p>
       : <div className="grid gap-2 sm:grid-cols-2" aria-label={`${label} users`}>
         {visibleMembers.map((member) => {
         const checked = selected.includes(member.id);
           return <label key={member.id} className={`flex items-center gap-3 rounded-xl border p-3 transition-colors ${checked ? 'border-primary/35 bg-primary/[.045]' : 'border-border bg-background hover:border-primary/25'}`}>
             <input type="checkbox" checked={checked} onChange={() => toggleMember(member.id)} className="size-4 accent-[hsl(var(--primary))]" data-testid={`checkbox-${label}-${member.id}`} />
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-secondary font-display text-xs font-bold text-secondary-foreground">{member.name.trim().split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span>
-            <span className="min-w-0"><span className="block truncate text-xs font-semibold">{member.name}</span><span className="block truncate text-[10px] text-muted-foreground">@{member.username} · {member.roleName}</span></span>
+            <span className="min-w-0"><span className="block truncate text-xs font-semibold">{member.name}</span><span className="block truncate text-[10px] text-muted-foreground">{member.username ? `@${member.username} · ${member.roleName}` : member.phone || 'Added by name · no account needed'}</span></span>
             {checked && <Check size={15} className="ml-auto shrink-0 text-primary" />}
           </label>;
         })}
@@ -81,16 +81,38 @@ function TeamEditor({ team, users, pending, onClose, onSave }: {
   const [name, setName] = useState(team?.name || '');
   const [phone, setPhone] = useState(team?.phone || '');
   const [memberIds, setMemberIds] = useState<string[]>(() => team?.memberIds || []);
+  const [manualMembers, setManualMembers] = useState(() => team?.manualMembers || []);
   const [subteams, setSubteams] = useState<DraftSubteam[]>(() => team?.subteams.map((item) => ({ id: item.id, name: item.name, memberIds: [...item.memberIds] })) || []);
   const [newSubteamName, setNewSubteamName] = useState('');
   const [newSubteamMembers, setNewSubteamMembers] = useState<string[]>([]);
   const [error, setError] = useState('');
 
-  const parentMembers = users.filter((member) => memberIds.includes(member.id));
+  const parentMembers: Member[] = [
+    ...users.filter((member) => memberIds.includes(member.id)),
+    ...manualMembers.filter((member) => memberIds.includes(member.id)).map((member) => ({ ...member })),
+  ];
   const changeParents = (ids: string[]) => {
     setMemberIds(ids);
+    setManualMembers((items) => items.filter((member) => ids.includes(member.id)));
     setSubteams((items) => items.map((item) => ({ ...item, memberIds: item.memberIds.filter((id) => ids.includes(id)) })));
     setNewSubteamMembers((idsNow) => idsNow.filter((id) => ids.includes(id)));
+  };
+  const addManualMember = (rawName: string, rawPhone: string, subteamIndex?: number, toNewSubteam = false) => {
+    const memberName = rawName.trim();
+    if (!memberName) {
+      setError('Enter a member name. Phone number is optional.');
+      return;
+    }
+    const member = { id: `manual-${crypto.randomUUID()}`, name: memberName, phone: rawPhone.trim() };
+    setManualMembers((items) => [...items, member]);
+    setMemberIds((ids) => [...ids, member.id]);
+    if (subteamIndex !== undefined) {
+      setSubteams((items) => items.map((item, index) => index === subteamIndex
+        ? { ...item, memberIds: [...item.memberIds, member.id] }
+        : item));
+    }
+    if (toNewSubteam) setNewSubteamMembers((ids) => [...ids, member.id]);
+    setError('');
   };
   const addSubteam = () => {
     if (!newSubteamName.trim() || !newSubteamMembers.length) {
@@ -110,12 +132,12 @@ function TeamEditor({ team, users, pending, onClose, onSave }: {
     }
     const removedSubteams = team?.subteams.filter((item) => !subteams.some((draft) => draft.id === item.id)) ?? [];
     if (removedSubteams.length && !window.confirm(`Remove ${removedSubteams.map((item) => item.name).join(', ')}? Active installations assigned to those subdivisions will be unassigned and their visit dates retained. Completed installation records will stay in history.`)) return;
-    onSave(team?.id || null, { name: name.trim(), phone: phone.trim(), memberIds, subteams: subteams.map((item) => ({ ...item, name: item.name.trim() })) });
+    onSave(team?.id || null, { name: name.trim(), phone: phone.trim(), memberIds, manualMembers, subteams: subteams.map((item) => ({ ...item, name: item.name.trim() })) });
   };
 
   return <section className="scroll-mt-4 overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm" data-testid="panel-installation-team-editor">
     <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border/75 bg-muted/15 px-4 py-4 md:px-6">
-      <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-primary">{team ? 'Team changes' : 'New field crew'}</p><h2 className="mt-1 font-display text-xl font-bold tracking-tight">{team ? 'Edit installation team' : 'Create installation team'}</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Select the existing Installation users who will work together. Subdivision membership stays within the parent team.</p></div>
+      <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-primary">{team ? 'Team changes' : 'New field crew'}</p><h2 className="mt-1 font-display text-xl font-bold tracking-tight">{team ? 'Edit installation team' : 'Create installation team'}</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Add crew members by name and optional phone number. They do not need software accounts. Subdivision members stay within the parent team.</p></div>
       <Button type="button" variant="outline" onClick={onClose} disabled={pending} data-testid="button-close-installation-team-editor">Cancel</Button>
     </header>
     <div className="space-y-5 p-4 md:p-6">
@@ -125,8 +147,9 @@ function TeamEditor({ team, users, pending, onClose, onSave }: {
        </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,.85fr)]">
         <section className="min-w-0 space-y-3 rounded-2xl border border-border/75 bg-background/60 p-4">
-          <div className="flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-sm font-bold">Parent team members</h3><p className="mt-1 text-xs text-muted-foreground">Search and select eligible users from the existing user list.</p></div><span className="rounded-full bg-secondary px-2.5 py-1 font-mono text-[11px] font-semibold text-secondary-foreground">{memberIds.length} selected</span></div>
-          <MemberPicker members={users} selected={memberIds} onChange={changeParents} label="parent-members" />
+          <div className="flex flex-wrap items-end justify-between gap-2"><div><h3 className="text-sm font-bold">Parent team members</h3><p className="mt-1 text-xs text-muted-foreground">Add field crew by name, with a phone number if available.</p></div><span className="rounded-full bg-secondary px-2.5 py-1 font-mono text-[11px] font-semibold text-secondary-foreground">{memberIds.length} selected</span></div>
+          <MemberPicker members={[...users, ...manualMembers]} selected={memberIds} onChange={changeParents} label="parent-members" />
+          <ManualMemberFields testId="parent" onAdd={(memberName, memberPhone) => addManualMember(memberName, memberPhone)} />
         </section>
         <section className="min-w-0 space-y-4 rounded-2xl border border-border/75 bg-muted/20 p-4">
           <div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-bold">Subdivisions</h3><p className="mt-1 text-xs text-muted-foreground">Optional crews for teams working at different sites.</p></div><span className="rounded-full bg-background px-2.5 py-1 font-mono text-[11px]">{subteams.length}</span></div>
@@ -135,10 +158,12 @@ function TeamEditor({ team, users, pending, onClose, onSave }: {
               <Button type="button" variant="ghost" size="icon" aria-label="Remove subdivision" onClick={() => setSubteams((items) => items.filter((_, at) => at !== index))} data-testid={`button-remove-subteam-${index}`}><X size={16} /></Button>
             </div>
             <MemberPicker members={parentMembers} selected={subteam.memberIds} onChange={(ids) => setSubteams((items) => items.map((item, at) => at === index ? { ...item, memberIds: ids } : item))} label={`subteam-${index}`} />
+            <ManualMemberFields testId={`subteam-${index}`} onAdd={(memberName, memberPhone) => addManualMember(memberName, memberPhone, index)} />
           </div>)}
           <div className="space-y-3 rounded-xl border border-dashed border-primary/30 bg-background/75 p-3">
             <Input value={newSubteamName} onChange={(event) => setNewSubteamName(event.target.value)} placeholder="Subdivision name" aria-label="New subdivision name" data-testid="input-installation-subteam-name" />
             <MemberPicker members={parentMembers} selected={newSubteamMembers} onChange={setNewSubteamMembers} label="new-subteam" />
+            <ManualMemberFields testId="new-subteam" onAdd={(memberName, memberPhone) => addManualMember(memberName, memberPhone, undefined, true)} />
             <Button type="button" variant="outline" size="sm" onClick={addSubteam} data-testid="button-add-installation-subteam"><Plus size={14} /> Add subdivision</Button>
           </div>
         </section>
@@ -150,6 +175,16 @@ function TeamEditor({ team, users, pending, onClose, onSave }: {
       <div className="flex gap-2"><Button type="button" variant="outline" onClick={onClose} disabled={pending} data-testid="button-cancel-installation-team">Cancel</Button><Button type="button" disabled={pending} onClick={submit} data-testid="button-save-installation-team">{pending ? 'Saving…' : team ? 'Save team' : 'Create team'}</Button></div>
     </footer>
   </section>;
+}
+
+function ManualMemberFields({ testId, onAdd }: { testId: string; onAdd: (name: string, phone: string) => void }) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  return <div className="grid gap-2 rounded-lg border border-dashed border-border p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]" data-testid={`manual-member-form-${testId}`}>
+    <Input value={name} onChange={(event) => setName(event.target.value)} maxLength={120} placeholder="Member name" aria-label={`Member name ${testId}`} data-testid={`input-manual-member-name-${testId}`} />
+    <Input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={40} placeholder="Phone number (optional)" aria-label={`Member phone ${testId}`} data-testid={`input-manual-member-phone-${testId}`} />
+    <Button type="button" variant="outline" size="sm" onClick={() => { onAdd(name, phone); if (name.trim()) { setName(''); setPhone(''); } }} data-testid={`button-add-manual-member-${testId}`}><Plus size={14} /> Add member</Button>
+  </div>;
 }
 
 export default function InstallationTeamsPage({ user }: { user: User }) {
@@ -174,7 +209,11 @@ export default function InstallationTeamsPage({ user }: { user: User }) {
   const visibleTeams = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return teams.filter((team) => {
-      const matches = !needle || `${team.name} ${team.phone} ${team.memberIds.map((id) => users.find((userItem) => userItem.id === id)?.name || '').join(' ')} ${team.subteams.map((subteam) => subteam.name).join(' ')}`.toLowerCase().includes(needle);
+      const manualById = new Map((team.manualMembers || []).map((member) => [member.id, member]));
+      const matches = !needle || `${team.name} ${team.phone} ${team.memberIds.map((id) => {
+        const manual = manualById.get(id);
+        return `${users.find((userItem) => userItem.id === id)?.name || manual?.name || ''} ${manual?.phone || ''}`;
+      }).join(' ')} ${team.subteams.map((subteam) => subteam.name).join(' ')}`.toLowerCase().includes(needle);
       return matches && (filter === 'all' || (filter === 'subdivisions' ? team.subteams.length > 0 : team.subteams.length === 0));
     }).sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name) : sort === 'members' ? b.memberIds.length - a.memberIds.length : b.updatedAt.localeCompare(a.updatedAt));
   }, [teams, users, search, filter, sort]);
@@ -241,17 +280,24 @@ export default function InstallationTeamsPage({ user }: { user: User }) {
                 </div>
               </section>
               {usersQuery.isError && canEdit && <p className="rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-950" data-testid="state-installation-users-error">Eligible users could not be loaded. <button type="button" className="font-bold underline" onClick={() => void usersQuery.refetch()}>Retry user list</button></p>}
-              {visibleTeams.length === 0 ? <section className="grid min-h-72 place-items-center rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center" data-testid="state-installation-teams-empty"><div><div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary"><Users size={21} /></div><h2 className="mt-4 font-display text-lg font-bold">{teams.length ? 'No teams match those filters' : 'Start with your first field team'}</h2><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-muted-foreground">{teams.length ? 'Try another search or clear the subdivision filter.' : 'Create a team with eligible users, then divide the crew into site-ready subdivisions.'}</p>{teams.length ? <Button type="button" variant="outline" className="mt-4" onClick={() => { setSearch(''); setFilter('all'); }} data-testid="button-reset-installation-team-filters">Clear filters</Button> : canEdit && !editorOpen && <Button type="button" className="mt-4" onClick={openNewEditor} data-testid="button-create-first-installation-team"><Plus size={15} /> Create first team</Button>}</div></section>
+              {visibleTeams.length === 0 ? <section className="grid min-h-72 place-items-center rounded-2xl border border-dashed border-border bg-card/60 p-8 text-center" data-testid="state-installation-teams-empty"><div><div className="mx-auto grid size-12 place-items-center rounded-2xl bg-secondary text-primary"><Users size={21} /></div><h2 className="mt-4 font-display text-lg font-bold">{teams.length ? 'No teams match those filters' : 'Start with your first field team'}</h2><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-muted-foreground">{teams.length ? 'Try another search or clear the subdivision filter.' : 'Add crew members by name, with no software accounts needed, then group them into subdivisions.'}</p>{teams.length ? <Button type="button" variant="outline" className="mt-4" onClick={() => { setSearch(''); setFilter('all'); }} data-testid="button-reset-installation-team-filters">Clear filters</Button> : canEdit && !editorOpen && <Button type="button" className="mt-4" onClick={openNewEditor} data-testid="button-create-first-installation-team"><Plus size={15} /> Create first team</Button>}</div></section>
                 : <section className={layout === 'grid' ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'space-y-3'} aria-label="Installation teams" data-testid="list-installation-teams">
                   {visibleTeams.map((team) => {
-                    const teamMembers = team.memberIds.map((id) => users.find((member) => member.id === id)).filter((member): member is Member => Boolean(member));
+                    const manualById = new Map((team.manualMembers || []).map((member) => [member.id, member]));
+                    const userById = new Map(users.map((member) => [member.id, member]));
+                    const teamMembers = team.memberIds.flatMap<Member>((id): Member[] => {
+                      const account = userById.get(id);
+                      if (account) return [{ ...account }];
+                      const manual = manualById.get(id);
+                      return manual ? [{ ...manual }] : [];
+                    });
                     const memberCount = team.memberIds.length;
                     return <article key={team.id} className={`group rounded-2xl border border-border/80 bg-card p-4 shadow-sm transition-[border-color,transform] hover:-translate-y-0.5 hover:border-primary/30 ${layout === 'list' ? 'md:flex md:items-center md:gap-6 md:px-5' : ''}`} data-testid={`card-installation-team-${team.id}`}>
                        <div className="flex min-w-0 items-start gap-3"><div className="grid size-11 shrink-0 place-items-center rounded-xl bg-secondary text-primary"><UsersRound size={20} /></div><div className="min-w-0 flex-1"><h2 className="truncate font-display text-lg font-bold tracking-tight" data-testid={`text-installation-team-name-${team.id}`}>{team.name}</h2><p className="mt-1 text-[11px] text-muted-foreground" data-testid={`text-installation-team-summary-${team.id}`}>{memberCount} {memberCount === 1 ? 'member' : 'members'} <span className="mx-1 text-border">·</span> {team.subteams.length} {team.subteams.length === 1 ? 'subdivision' : 'subdivisions'}</p>{team.phone && <p className="mt-1 text-[11px] font-medium text-primary" data-testid={`text-installation-team-phone-${team.id}`}>{team.phone}</p>}</div>
                         {canEdit && <div className="flex shrink-0 gap-1"><Button type="button" variant="ghost" size="icon" aria-label={`Edit ${team.name}`} disabled={editorOpen || createTeam.isPending || updateTeam.isPending} onClick={() => openTeamEditor(team)} data-testid={`button-edit-installation-team-${team.id}`}><span className="text-[11px] font-bold">Edit</span></Button><Button type="button" variant="ghost" size="icon" aria-label={`Delete ${team.name}`} disabled={editorOpen || deleteTeam.isPending || createTeam.isPending || updateTeam.isPending} onClick={() => removeTeam(team)} className="text-muted-foreground hover:text-destructive" data-testid={`button-delete-installation-team-${team.id}`}><Trash2 size={15} /></Button></div>}
                       </div>
-                      <div className={`mt-4 ${layout === 'list' ? 'md:mt-0 md:min-w-[230px] md:max-w-[330px] md:flex-1' : ''}`}><p className="mb-2 text-[9px] font-bold uppercase tracking-[.13em] text-muted-foreground">Team members</p>{teamMembers.length ? <div className="flex flex-wrap gap-1.5">{teamMembers.map((member) => <span key={member.id} className="rounded-full bg-muted/70 px-2.5 py-1 text-[10px] font-semibold" data-testid={`chip-team-member-${team.id}-${member.id}`}>{member.name}</span>)}{teamMembers.length < memberCount && <span className="rounded-full bg-muted/70 px-2.5 py-1 text-[10px] text-muted-foreground">{memberCount - teamMembers.length} unavailable</span>}</div> : <p className="text-xs text-muted-foreground">No member details available</p>}</div>
-                      {team.subteams.length > 0 && <div className={`mt-4 space-y-2 border-t border-border/70 pt-3 ${layout === 'list' ? 'md:mt-0 md:min-w-[260px] md:flex-1' : ''}`}><p className="text-[9px] font-bold uppercase tracking-[.13em] text-muted-foreground">Subdivisions</p>{team.subteams.map((subteam) => <div key={subteam.id} className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2" data-testid={`team-subdivision-${subteam.id}`}><span className="text-xs font-semibold">{subteam.name}</span><span className="text-right text-[10px] text-muted-foreground">{subteam.memberIds.map((id) => users.find((member) => member.id === id)?.name).filter(Boolean).join(', ') || `${subteam.memberIds.length} assigned`}</span></div>)}</div>}
+                      <div className={`mt-4 ${layout === 'list' ? 'md:mt-0 md:min-w-[230px] md:max-w-[330px] md:flex-1' : ''}`}><p className="mb-2 text-[9px] font-bold uppercase tracking-[.13em] text-muted-foreground">Team members</p>{teamMembers.length ? <div className="flex flex-wrap gap-1.5">{teamMembers.map((member) => <span key={member.id} className="rounded-full bg-muted/70 px-2.5 py-1 text-[10px] font-semibold" data-testid={`chip-team-member-${team.id}-${member.id}`}>{member.name}{member.phone ? ` · ${member.phone}` : ''}</span>)}{teamMembers.length < memberCount && <span className="rounded-full bg-muted/70 px-2.5 py-1 text-[10px] text-muted-foreground">{memberCount - teamMembers.length} unavailable</span>}</div> : <p className="text-xs text-muted-foreground">No member details available</p>}</div>
+                      {team.subteams.length > 0 && <div className={`mt-4 space-y-2 border-t border-border/70 pt-3 ${layout === 'list' ? 'md:mt-0 md:min-w-[260px] md:flex-1' : ''}`}><p className="text-[9px] font-bold uppercase tracking-[.13em] text-muted-foreground">Subdivisions</p>{team.subteams.map((subteam) => <div key={subteam.id} className="flex items-start justify-between gap-3 rounded-lg bg-muted/35 px-3 py-2" data-testid={`team-subdivision-${subteam.id}`}><span className="text-xs font-semibold">{subteam.name}</span><span className="text-right text-[10px] text-muted-foreground">{subteam.memberIds.map((id) => users.find((member) => member.id === id)?.name || manualById.get(id)?.name).filter(Boolean).join(', ') || `${subteam.memberIds.length} assigned`}</span></div>)}</div>}
                     </article>;
                   })}
                 </section>}

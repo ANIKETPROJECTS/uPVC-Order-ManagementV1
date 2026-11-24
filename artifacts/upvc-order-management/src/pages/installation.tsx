@@ -71,7 +71,7 @@ const readable = (v: string) => v.replaceAll('_', ' ');
 const statusName = (s: InstallationOrder['installationStatus']) => s === 'installed' ? 'Installed' : s === 'issue' ? 'Issue reported' : 'Awaiting installation';
 
 function MemberPicker({ members, selected, onChange, testId }: {
-  members: { id: string; name: string; username?: string; roleName?: string }[];
+  members: { id: string; name: string; username?: string; roleName?: string; phone?: string }[];
   selected: string[];
   onChange: (ids: string[]) => void;
   testId: string;
@@ -81,7 +81,7 @@ function MemberPicker({ members, selected, onChange, testId }: {
       const checked = selected.includes(member.id);
       return <label key={member.id} className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition ${checked ? 'border-primary/35 bg-primary/[.045]' : 'border-border bg-background hover:border-primary/25'}`}>
         <input type="checkbox" checked={checked} onChange={() => onChange(checked ? selected.filter((id) => id !== member.id) : [...selected, member.id])} className="mt-0.5 accent-[hsl(var(--primary))]" data-testid={`checkbox-${testId}-${member.id}`} />
-        <span className="min-w-0"><span className="block truncate text-xs font-semibold">{member.name}</span><span className="block truncate text-[10px] text-muted-foreground">{member.username ? `@${member.username}` : member.roleName || ''}</span></span>
+        <span className="min-w-0"><span className="block truncate text-xs font-semibold">{member.name}</span><span className="block truncate text-[10px] text-muted-foreground">{member.username ? `@${member.username}` : member.phone || 'Added manually'}</span></span>
       </label>;
     })}
   </div>;
@@ -139,11 +139,19 @@ function AssignmentDialog({ order, teams, users, directoryReady, directoryError,
   const initializedForOrder = useRef<string | null>(null);
   const team = teams.find((t) => t.id === teamId);
   const subteam = team?.subteams.find((s) => s.id === subteamId);
-  const eligible = users.filter((u) => (subteam?.memberIds || team?.memberIds || []).includes(u.id));
+  const selectedGroupMemberIds = subteam?.memberIds || team?.memberIds || [];
+  const eligible = [
+    ...users.filter((user) => selectedGroupMemberIds.includes(user.id)),
+    ...(team?.manualMembers || []).filter((member) => selectedGroupMemberIds.includes(member.id)),
+  ];
   const memberIdsFor = (candidateTeam: InstallationTeam | undefined, candidateSubteamId = '') => {
     const candidateSubteam = candidateTeam?.subteams.find((candidate) => candidate.id === candidateSubteamId);
     const groupMemberIds = candidateSubteam?.memberIds || candidateTeam?.memberIds || [];
-    return users.filter((user) => groupMemberIds.includes(user.id)).map((user) => user.id);
+    const rosterIds = new Set([
+      ...users.map((user) => user.id),
+      ...(candidateTeam?.manualMembers || []).map((member) => member.id),
+    ]);
+    return groupMemberIds.filter((id) => rosterIds.has(id));
   };
   useEffect(() => {
     if (!order) {

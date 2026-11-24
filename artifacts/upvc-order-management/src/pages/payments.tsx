@@ -302,7 +302,7 @@ export default function PaymentsPage({ user }: { user: User }) {
                <div className="flex flex-wrap items-start justify-between gap-3">
                  <div>
                    <div className="flex items-center gap-2"><h2 className="font-display text-lg font-bold">Balance follow-up</h2><span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground" data-testid="count-reminder-orders">{filteredReminderOrders.length}</span></div>
-                   <p className="mt-1 text-xs text-muted-foreground">Only orders with a remaining balance. Completed payment history is kept in the separate Balance Payment register.</p>
+                   <p className="mt-1 text-xs text-muted-foreground">Only orders with a remaining balance. Completed payment history is kept in Payment History.</p>
                  </div>
                  <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-bold text-primary" data-testid="status-reminder-availability">
                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
@@ -373,7 +373,7 @@ export default function PaymentsPage({ user }: { user: User }) {
           <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-card shadow-sm" data-testid="section-recent-payments">
              <div className="space-y-3 border-b border-border px-4 py-4 sm:px-5">
                <div className="flex flex-wrap items-start justify-between gap-3">
-                 <div><div className="flex items-center gap-2"><h2 className="font-display text-lg font-bold">Recent receipts</h2><span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground" data-testid="count-recent-receipts">{recentPayments.length} / {allRecentPayments.length}</span></div><p className="mt-1 text-xs text-muted-foreground">Search and sort the latest received payments. Full payment history is in the separate Balance Payment register.</p></div>
+                 <div><div className="flex items-center gap-2"><h2 className="font-display text-lg font-bold">Recent receipts</h2><span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] font-bold text-muted-foreground" data-testid="count-recent-receipts">{recentPayments.length} / {allRecentPayments.length}</span></div><p className="mt-1 text-xs text-muted-foreground">Search and sort the latest received payments. Full payment history is available in Payment History.</p></div>
                  <span className="grid h-9 w-9 place-items-center rounded-lg bg-secondary text-secondary-foreground"><Clock3 size={17} /></span>
                </div>
                <div className="flex flex-col gap-2 sm:flex-row">

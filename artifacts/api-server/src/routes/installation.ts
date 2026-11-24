@@ -519,10 +519,27 @@ router.patch("/installation/orders/:id/assignment", async (req, res): Promise<vo
       if (body.data.memberIds.some((memberId) => !eligibleMemberIds.has(memberId))) {
         throw new InstallationConflict("Choose members from the selected team or subdivision.");
       }
-      const assignedMembers = await resolveEligibleInstallationMembers(db, body.data.memberIds);
-      if (!assignedMembers?.length) {
-        throw new InstallationConflict("Choose active users who have Installation access.");
+      const manualMembers = new Map((team.manualMembers ?? []).map((member) => [member.id, member]));
+      const manualAssignments = body.data.memberIds
+        .filter((memberId) => manualMembers.has(memberId))
+        .map((memberId) => {
+          const member = manualMembers.get(memberId)!;
+          return { id: member.id, name: member.name };
+        });
+      const accountMemberIds = body.data.memberIds.filter((memberId) => !manualMembers.has(memberId));
+      const accountAssignments = accountMemberIds.length
+        ? await resolveEligibleInstallationMembers(db, accountMemberIds)
+        : [];
+      if (!accountAssignments || accountAssignments.length + manualAssignments.length !== body.data.memberIds.length) {
+        throw new InstallationConflict("Choose members from this installation team.");
       }
+      const assignmentsById = new Map(
+        [...accountAssignments, ...manualAssignments].map((member) => [member.id, member]),
+      );
+      if (assignmentsById.size !== body.data.memberIds.length) {
+        throw new InstallationConflict("Choose members from this installation team.");
+      }
+      const assignedMembers = body.data.memberIds.map((memberId) => assignmentsById.get(memberId)!);
 
       const existingInstallation = await getInstallations(db).findOne({ _id: order._id }, { session });
       if (existingInstallation?.installationStatus === "installed") {

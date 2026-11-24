@@ -575,6 +575,40 @@ export const GetBalancePaymentRegisterResponse = zod.array(GetBalancePaymentRegi
 
 
 /**
+ * @summary Export payment and refund history within optional date ranges
+ */
+export const exportBalancePaymentHistoryQueryOrderDateFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const exportBalancePaymentHistoryQueryOrderDateToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const exportBalancePaymentHistoryQueryTransactionDateFromRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const exportBalancePaymentHistoryQueryTransactionDateToRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const ExportBalancePaymentHistoryQueryParams = zod.object({
+  "orderDateFrom": zod.coerce.string().regex(exportBalancePaymentHistoryQueryOrderDateFromRegExp).optional(),
+  "orderDateTo": zod.coerce.string().regex(exportBalancePaymentHistoryQueryOrderDateToRegExp).optional(),
+  "transactionDateFrom": zod.coerce.string().regex(exportBalancePaymentHistoryQueryTransactionDateFromRegExp).optional(),
+  "transactionDateTo": zod.coerce.string().regex(exportBalancePaymentHistoryQueryTransactionDateToRegExp).optional()
+})
+
+export const ExportBalancePaymentHistoryResponseItem = zod.object({
+  "id": zod.string(),
+  "type": zod.enum(['receipt', 'refund']),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "locationName": zod.string(),
+  "orderCreatedAt": zod.coerce.date(),
+  "transactionDate": zod.string(),
+  "amount": zod.number(),
+  "method": zod.union([zod.enum(['cash', 'bank_transfer', 'upi', 'cheque', 'other']),zod.null()]),
+  "status": zod.enum(['received', 'void', 'bounced', 'refunded']),
+  "reference": zod.string().nullable(),
+  "notes": zod.string().nullable(),
+  "recordedBy": zod.string()
+})
+export const ExportBalancePaymentHistoryResponse = zod.array(ExportBalancePaymentHistoryResponseItem)
+
+
+/**
  * @summary List all receipt and refund records for one order
  */
 export const GetBalancePaymentTransactionsParams = zod.object({
@@ -2300,11 +2334,23 @@ export const ListInstallationUsersResponse = zod.array(ListInstallationUsersResp
 /**
  * @summary List installation teams and subdivisions
  */
+
+export const listInstallationTeamsResponseManualMembersItemNameMax = 120;
+
+export const listInstallationTeamsResponseManualMembersItemPhoneMax = 40;
+
+
+
 export const ListInstallationTeamsResponseItem = zod.object({
   "id": zod.string(),
   "name": zod.string(),
   "phone": zod.string(),
   "memberIds": zod.array(zod.string()),
+  "manualMembers": zod.array(zod.object({
+  "id": zod.string().min(1),
+  "name": zod.string().min(1).max(listInstallationTeamsResponseManualMembersItemNameMax),
+  "phone": zod.string().max(listInstallationTeamsResponseManualMembersItemPhoneMax)
+})),
   "subteams": zod.array(zod.object({
   "id": zod.string(),
   "name": zod.string(),
@@ -2324,6 +2370,11 @@ export const createInstallationTeamBodyNameMax = 120;
 export const createInstallationTeamBodyPhoneMax = 40;
 
 
+
+export const createInstallationTeamBodyManualMembersItemNameMax = 120;
+
+export const createInstallationTeamBodyManualMembersItemPhoneMax = 40;
+
 export const createInstallationTeamBodySubteamsItemNameMax = 120;
 
 
@@ -2333,6 +2384,11 @@ export const CreateInstallationTeamBody = zod.object({
   "name": zod.string().min(1).max(createInstallationTeamBodyNameMax),
   "phone": zod.string().max(createInstallationTeamBodyPhoneMax),
   "memberIds": zod.array(zod.string()).min(1),
+  "manualMembers": zod.array(zod.object({
+  "id": zod.string().min(1),
+  "name": zod.string().min(1).max(createInstallationTeamBodyManualMembersItemNameMax),
+  "phone": zod.string().max(createInstallationTeamBodyManualMembersItemPhoneMax)
+})),
   "subteams": zod.array(zod.object({
   "id": zod.string().optional(),
   "name": zod.string().min(1).max(createInstallationTeamBodySubteamsItemNameMax),
@@ -2340,11 +2396,23 @@ export const CreateInstallationTeamBody = zod.object({
 }))
 })
 
+
+export const createInstallationTeamResponseManualMembersItemNameMax = 120;
+
+export const createInstallationTeamResponseManualMembersItemPhoneMax = 40;
+
+
+
 export const CreateInstallationTeamResponse = zod.object({
   "id": zod.string(),
   "name": zod.string(),
   "phone": zod.string(),
   "memberIds": zod.array(zod.string()),
+  "manualMembers": zod.array(zod.object({
+  "id": zod.string().min(1),
+  "name": zod.string().min(1).max(createInstallationTeamResponseManualMembersItemNameMax),
+  "phone": zod.string().max(createInstallationTeamResponseManualMembersItemPhoneMax)
+})),
   "subteams": zod.array(zod.object({
   "id": zod.string(),
   "name": zod.string(),
@@ -2367,6 +2435,11 @@ export const updateInstallationTeamBodyNameMax = 120;
 export const updateInstallationTeamBodyPhoneMax = 40;
 
 
+
+export const updateInstallationTeamBodyManualMembersItemNameMax = 120;
+
+export const updateInstallationTeamBodyManualMembersItemPhoneMax = 40;
+
 export const updateInstallationTeamBodySubteamsItemNameMax = 120;
 
 
@@ -2376,6 +2449,11 @@ export const UpdateInstallationTeamBody = zod.object({
   "name": zod.string().min(1).max(updateInstallationTeamBodyNameMax),
   "phone": zod.string().max(updateInstallationTeamBodyPhoneMax),
   "memberIds": zod.array(zod.string()).min(1),
+  "manualMembers": zod.array(zod.object({
+  "id": zod.string().min(1),
+  "name": zod.string().min(1).max(updateInstallationTeamBodyManualMembersItemNameMax),
+  "phone": zod.string().max(updateInstallationTeamBodyManualMembersItemPhoneMax)
+})),
   "subteams": zod.array(zod.object({
   "id": zod.string().optional(),
   "name": zod.string().min(1).max(updateInstallationTeamBodySubteamsItemNameMax),
@@ -2383,11 +2461,23 @@ export const UpdateInstallationTeamBody = zod.object({
 }))
 })
 
+
+export const updateInstallationTeamResponseManualMembersItemNameMax = 120;
+
+export const updateInstallationTeamResponseManualMembersItemPhoneMax = 40;
+
+
+
 export const UpdateInstallationTeamResponse = zod.object({
   "id": zod.string(),
   "name": zod.string(),
   "phone": zod.string(),
   "memberIds": zod.array(zod.string()),
+  "manualMembers": zod.array(zod.object({
+  "id": zod.string().min(1),
+  "name": zod.string().min(1).max(updateInstallationTeamResponseManualMembersItemNameMax),
+  "phone": zod.string().max(updateInstallationTeamResponseManualMembersItemPhoneMax)
+})),
   "subteams": zod.array(zod.object({
   "id": zod.string(),
   "name": zod.string(),

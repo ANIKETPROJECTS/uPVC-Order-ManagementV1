@@ -384,6 +384,45 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/BalancePaymentRegisterList"
+  /payments/balance-register/export:
+    get:
+      operationId: exportBalancePaymentHistory
+      tags: [payments]
+      summary: Export payment and refund history within optional date ranges
+      parameters:
+        - name: orderDateFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        - name: orderDateTo
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        - name: transactionDateFrom
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+        - name: transactionDateTo
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+      responses:
+        "200":
+          description: Receipt and refund records matching both optional ranges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BalancePaymentExportRowList"
+        "400":
+          description: Invalid or reversed date range
   /payments/balance-register/{orderRecordId}/transactions:
     get:
       operationId: getBalancePaymentTransactions
@@ -4717,6 +4756,20 @@ components:
           items:
             type: string
       required: [name, memberIds]
+    InstallationManualMember:
+      type: object
+      properties:
+        id:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        phone:
+          type: string
+          maxLength: 40
+      required: [id, name, phone]
     InstallationTeam:
       type: object
       properties:
@@ -4730,6 +4783,10 @@ components:
           type: array
           items:
             type: string
+        manualMembers:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstallationManualMember"
         subteams:
           type: array
           items:
@@ -4740,7 +4797,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-      required: [id, name, phone, memberIds, subteams, createdAt, updatedAt]
+      required: [id, name, phone, memberIds, manualMembers, subteams, createdAt, updatedAt]
     InstallationTeamList:
       type: array
       items:
@@ -4760,11 +4817,15 @@ components:
           minItems: 1
           items:
             type: string
+        manualMembers:
+          type: array
+          items:
+            $ref: "#/components/schemas/InstallationManualMember"
         subteams:
           type: array
           items:
             $ref: "#/components/schemas/InstallationSubteamInput"
-      required: [name, phone, memberIds, subteams]
+      required: [name, phone, memberIds, manualMembers, subteams]
     InstallationAssignmentUpdate:
       type: object
       properties:
@@ -7028,6 +7089,45 @@ components:
         refunds:
           $ref: "#/components/schemas/OrderRefundList"
       required: [orderRecordId, receipts, refunds]
+    BalancePaymentExportRow:
+      type: object
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [receipt, refund]
+        orderId:
+          type: string
+        clientName:
+          type: string
+        locationName:
+          type: string
+        orderCreatedAt:
+          type: string
+          format: date-time
+        transactionDate:
+          type: string
+        amount:
+          type: number
+        method:
+          anyOf:
+            - $ref: "#/components/schemas/OrderPaymentMethod"
+            - type: "null"
+        status:
+          type: string
+          enum: [received, void, bounced, refunded]
+        reference:
+          type: ["string", "null"]
+        notes:
+          type: ["string", "null"]
+        recordedBy:
+          type: string
+      required: [id, type, orderId, clientName, locationName, orderCreatedAt, transactionDate, amount, method, status, reference, notes, recordedBy]
+    BalancePaymentExportRowList:
+      type: array
+      items:
+        $ref: "#/components/schemas/BalancePaymentExportRow"
     PaymentOverview:
       type: object
       properties:

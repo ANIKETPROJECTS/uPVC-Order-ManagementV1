@@ -43,6 +43,7 @@ function teamResponse(team: InstallationTeamDocument) {
     name: team.name,
     phone: team.phone ?? "",
     memberIds: team.memberIds,
+    manualMembers: team.manualMembers ?? [],
     subteams: team.subteams.map((subteam) => ({
       id: subteam._id,
       name: subteam.name,
@@ -53,9 +54,31 @@ function teamResponse(team: InstallationTeamDocument) {
   };
 }
 
-async function validateMembers(db: Awaited<ReturnType<typeof getMongoDb>>, memberIds: string[]) {
-  if (!await resolveEligibleInstallationMembers(db, memberIds)) {
+async function validateMembers(
+  db: Awaited<ReturnType<typeof getMongoDb>>,
+  memberIds: string[],
+  manualMembers: Array<{ id: string; name: string; phone: string }>,
+) {
+  const manualIds = new Set<string>();
+  for (const member of manualMembers) {
+    member.name = normalizeName(member.name);
+    member.phone = member.phone.trim();
+    if (!member.id.startsWith("manual-") || !member.name) {
+      throw new TeamValidationError("Enter a name for each manually added team member.");
+    }
+    if (manualIds.has(member.id)) {
+      throw new TeamValidationError("Each manually added member must be unique.");
+    }
+    manualIds.add(member.id);
+  }
+  if (memberIds.some((id) => !manualIds.has(id)) &&
+      !await resolveEligibleInstallationMembers(db, memberIds.filter((id) => !manualIds.has(id)))) {
     throw new TeamValidationError("Choose active users who have Installation access.");
+  }
+  if (memberIds.length !== new Set(memberIds).size ||
+      memberIds.some((id) => id.startsWith("manual-") && !manualIds.has(id)) ||
+      manualMembers.some((member) => !memberIds.includes(member.id))) {
+    throw new TeamValidationError("Choose each team member only once.");
   }
 }
 
@@ -139,9 +162,9 @@ router.post("/installation/teams", async (req, res): Promise<void> => {
     if (memberIds.length !== parsed.data.memberIds.length) {
       throw new TeamValidationError("Choose each installation team member only once.");
     }
-    await validateMembers(db, memberIds);
+    const manualMembers = parsed.data.manualMembers.map((member) => ({ ...member }));
+    await validateMembers(db, memberIds, manualMembers);
     const subteams = normalizeSubteams(parsed.data.subteams, memberIds);
-    for (const subteam of subteams) await validateMembers(db, subteam.memberIds);
     if (await getInstallationTeams(db).findOne({ nameLower })) {
       throw new TeamConflict("An installation team with that name already exists.");
     }
@@ -153,6 +176,7 @@ router.post("/installation/teams", async (req, res): Promise<void> => {
       nameLower,
       phone: parsed.data.phone.trim(),
       memberIds,
+      manualMembers,
       subteams,
       createdBy: actor.id,
       createdAt: now,
@@ -192,9 +216,9 @@ router.patch("/installation/teams/:id", async (req, res): Promise<void> => {
     if (memberIds.length !== parsed.data.memberIds.length) {
       throw new TeamValidationError("Choose each installation team member only once.");
     }
-    await validateMembers(db, memberIds);
+    const manualMembers = parsed.data.manualMembers.map((member) => ({ ...member }));
+    await validateMembers(db, memberIds, manualMembers);
     const subteams = normalizeSubteams(parsed.data.subteams, memberIds, existing);
-    for (const subteam of subteams) await validateMembers(db, subteam.memberIds);
     if (await teams.findOne({ _id: { $ne: existing._id }, nameLower })) {
       throw new TeamConflict("An installation team with that name already exists.");
     }
@@ -208,6 +232,7 @@ router.patch("/installation/teams/:id", async (req, res): Promise<void> => {
       nameLower,
       phone: parsed.data.phone.trim(),
       memberIds,
+      manualMembers,
       subteams,
       updatedBy: actor.id,
       updatedAt,

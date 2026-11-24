@@ -16,6 +16,7 @@
 - [Installation and grievances](installation-grievances.md) — delivered orders appear automatically; any order can be scheduled with status warnings, and grievances stay on each order.
 - [Installation assignment defaults](installation-assignment-defaults.md) — preselect eligible group members; unassign teams without clearing the visit date or active order.
 - [Installation team editor](installation-team-editor.md) — keep team forms on-page with searchable member lists; rosters are expected to outgrow a popup.
+- [Account-free installation crews](installation-manual-crews.md) — field members may have no software account; support name-only entries with optional phone and subdivision assignment.
 - [Installation shared links](installation-shared-links.md) — use revocable, assignment-scoped read-only links for crews without accounts; never expose member records.
 - [Flagged payment audits](payment-flag-audits.md) — keep flags ledger-independent; Paid excludes void/bounced receipts, and `createdAt` is the canonical displayed flag time.
 - [Payment follow-up vs. full history](payment-follow-up-vs-history.md) — follow-up lists only outstanding balances; the separate Balance Payment register owns all-time transaction history.

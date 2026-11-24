@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { InstallationManualMember } from './installationManualMember';
 import type { InstallationSubteamInput } from './installationSubteamInput';
 
 export interface InstallationTeamInput {
@@ -17,5 +18,6 @@ export interface InstallationTeamInput {
   phone: string;
   /** @minItems 1 */
   memberIds: string[];
+  manualMembers: InstallationManualMember[];
   subteams: InstallationSubteamInput[];
 }

@@ -1917,6 +1917,14 @@ function PaymentsPanel({ orderId, user, order, confirmationDocument }: { orderId
   </div>;
 }
 
+function formatConfirmationDecimal(value: unknown): string {
+  const text = String(value ?? '');
+  const trimmed = text.trim();
+  if (!/^[+-]?(?:\d+\.\d*|\.\d+)$/.test(trimmed)) return text;
+  const number = Number(trimmed);
+  return Number.isFinite(number) ? number.toFixed(2) : text;
+}
+
 function ConfirmationInfoPanel({ orderId, user }: { orderId: string; user: User }) {
   const { toast } = useToast();
   const client = useQueryClient();
@@ -1995,14 +2003,14 @@ function ConfirmationInfoPanel({ orderId, user }: { orderId: string; user: User 
       <CardContent>{query.isLoading ? <p className="text-sm text-muted-foreground">Loading confirmation documents…</p> : query.isError ? <p className="text-sm text-destructive">Confirmation details could not be loaded.</p> : !documentRecord ? <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">No order confirmation document is uploaded yet. Upload one in the Documents tab to extract its details.</p> : !info ? <p className="text-sm text-muted-foreground">This confirmation has no workbook extraction yet. Add or replace its Excel workbook to extract window details.</p> : <>
      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 p-3 text-xs"><span className="font-semibold">{documentRecord.filename}</span><span>{info.status === 'extracted' ? /\.(xlsx|xlsm|xls|csv)$/i.test(documentRecord.filename) ? 'Extracted from workbook' : `Extracted with ${info.method === 'ocr' ? 'OCR' : 'PDF text recognition'}` : info.status === 'unsupported' ? 'File type not supported for extraction' : info.status === 'failed' ? 'Extraction failed' : 'No readable text found'}</span></div>
         {info.error && <p className="mb-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{info.error}</p>}
-        <div className="grid gap-3 md:grid-cols-2">{info.sections.map((section) => <section key={section.title} className="overflow-hidden rounded-xl border border-border bg-card"><h3 className="border-b border-border bg-muted/35 px-3 py-2 text-xs font-bold">{section.title}</h3><table className="w-full text-left text-xs"><tbody>{section.fields.map((field) => <tr key={field.label} className="border-b border-border/60 last:border-0"><th className="w-2/5 px-3 py-2 font-medium text-muted-foreground">{field.label}</th><td className="px-3 py-2 font-semibold">{field.value}</td></tr>)}</tbody></table></section>)}</div>
+         <div className="grid gap-3 md:grid-cols-2">{info.sections.map((section) => <section key={section.title} className="overflow-hidden rounded-xl border border-border bg-card"><h3 className="border-b border-border bg-muted/35 px-3 py-2 text-xs font-bold">{section.title}</h3><table className="w-full text-left text-xs"><tbody>{section.fields.map((field) => <tr key={field.label} className="border-b border-border/60 last:border-0"><th className="w-2/5 px-3 py-2 font-medium text-muted-foreground">{field.label}</th><td className="px-3 py-2 font-semibold">{formatConfirmationDecimal(field.value)}</td></tr>)}</tbody></table></section>)}</div>
          {info.windows.length > 0 && <section className="overflow-hidden rounded-xl border border-border bg-card">
            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-3 py-2"><h3 className="text-xs font-bold">Window schedule ({info.windows.length})</h3><div className="flex gap-1"><Button size="sm" variant={view === "document" ? "default" : "outline"} onClick={() => setView("document")}>Document view</Button><Button size="sm" variant={view === "software" ? "default" : "outline"} onClick={() => setView("software")}>Software view</Button>{/\.(xlsx|xlsm|xls|csv)$/i.test(documentRecord.filename) && <Button size="sm" variant="outline" disabled={reextracting} onClick={() => void reextract()}>{reextracting ? "Re-extracting…" : "Re-extract"}</Button>}</div></div>
            <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead><tr className="bg-muted/20 text-[10px] uppercase text-muted-foreground">{(view === "document" && info.columns?.length ? info.columns : ["Window","Location","Width","Height","Sq ft","Qty","Type","Glass","Lock","Profile","Mesh"]).map((name, index) => <th key={`${name}-${index}`} className="border-b border-border px-3 py-2">{name}</th>)}<th className="border-b border-border px-3 py-2 text-muted-foreground">Page</th><th className="border-b border-border px-3 py-2 text-muted-foreground">Check</th></tr></thead><tbody>{info.windows.map((row, rowIndex) => {
              const software = [row.windowNo,row.location,row.width,row.height,row.area,row.quantity,row.windowType,row.glass,row.lockType,row.profile,row.mesh];
              return <tr key={`${row.windowNo}-${rowIndex}`} className="border-b border-border/60 last:border-0">{view === "document" && info.columns?.length
-               ? info.columns.map((label, index) => <td key={`${label}-${index}`} className="px-3 py-2">{row.originalCells?.[index]?.text ?? ""}</td>)
-               : software.map((value, index) => <td key={index} className="px-3 py-2">{value ?? ""}</td>)}
+                ? info.columns.map((label, index) => <td key={`${label}-${index}`} className="px-3 py-2">{formatConfirmationDecimal(row.originalCells?.[index]?.text ?? "")}</td>)
+                : software.map((value, index) => <td key={index} className="px-3 py-2">{formatConfirmationDecimal(value)}</td>)}
                <td className="px-3 py-2">{row.page ? <a className="text-primary underline" target="_blank" rel="noreferrer" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/api/orders/${encodeURIComponent(orderId)}/documents/${encodeURIComponent(documentRecord.id)}/content?inline=1#page=${row.page}`}>Page {row.page}</a> : ""}</td>
                <td className="px-3 py-2 text-amber-800">{row.confidence != null ? `${Math.round(row.confidence * 100)}% confidence` : ""}{row.warnings?.length ? ` · ${row.warnings.join(" ")}` : ""}</td></tr>;
            })}</tbody></table></div>

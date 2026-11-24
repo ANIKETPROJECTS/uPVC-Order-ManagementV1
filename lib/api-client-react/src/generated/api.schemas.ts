@@ -548,11 +548,24 @@ export interface InstallationSubteamInput {
   memberIds: string[];
 }
 
+export interface InstallationManualMember {
+  /** @minLength 1 */
+  id: string;
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /** @maxLength 40 */
+  phone: string;
+}
+
 export interface InstallationTeam {
   id: string;
   name: string;
   phone: string;
   memberIds: string[];
+  manualMembers: InstallationManualMember[];
   subteams: InstallationSubteam[];
   createdAt: string;
   updatedAt: string;
@@ -570,6 +583,7 @@ export interface InstallationTeamInput {
   phone: string;
   /** @minItems 1 */
   memberIds: string[];
+  manualMembers: InstallationManualMember[];
   subteams: InstallationSubteamInput[];
 }
 
@@ -2448,6 +2462,44 @@ export interface BalancePaymentTransactions {
   refunds: OrderRefundList;
 }
 
+export type BalancePaymentExportRowType = typeof BalancePaymentExportRowType[keyof typeof BalancePaymentExportRowType];
+
+
+export const BalancePaymentExportRowType = {
+  receipt: 'receipt',
+  refund: 'refund',
+} as const;
+
+export type BalancePaymentExportRowStatus = typeof BalancePaymentExportRowStatus[keyof typeof BalancePaymentExportRowStatus];
+
+
+export const BalancePaymentExportRowStatus = {
+  received: 'received',
+  void: 'void',
+  bounced: 'bounced',
+  refunded: 'refunded',
+} as const;
+
+export interface BalancePaymentExportRow {
+  id: string;
+  type: BalancePaymentExportRowType;
+  orderId: string;
+  clientName: string;
+  locationName: string;
+  orderCreatedAt: string;
+  transactionDate: string;
+  amount: number;
+  method: OrderPaymentMethod | null;
+  status: BalancePaymentExportRowStatus;
+  /** @nullable */
+  reference: string | null;
+  /** @nullable */
+  notes: string | null;
+  recordedBy: string;
+}
+
+export type BalancePaymentExportRowList = BalancePaymentExportRow[];
+
 export interface PaymentOverview {
   totalCollected: number;
   totalOutstanding: number;
@@ -3532,6 +3584,25 @@ paymentStatus?: string;
 assignment?: string;
 glassStatus?: string;
 compare?: boolean;
+};
+
+export type ExportBalancePaymentHistoryParams = {
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+orderDateFrom?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+orderDateTo?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+transactionDateFrom?: string;
+/**
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+transactionDateTo?: string;
 };
 
 export type ListClientsParams = {

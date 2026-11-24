@@ -466,6 +466,11 @@ export interface InstallationAssignedMemberDocument {
   id: string;
   name: string;
 }
+export interface InstallationManualMemberDocument {
+  id: string;
+  name: string;
+  phone: string;
+}
 export interface InstallationSubteamDocument {
   _id: string;
   name: string;
@@ -478,6 +483,7 @@ export interface InstallationTeamDocument {
   nameLower: string;
   phone?: string;
   memberIds: string[];
+  manualMembers?: InstallationManualMemberDocument[];
   subteams: InstallationSubteamDocument[];
   createdBy: string;
   createdAt: Date;

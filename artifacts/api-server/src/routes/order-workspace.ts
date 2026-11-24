@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { ObjectId } from "mongodb";
+import { ObjectId, type Filter } from "mongodb";
 import { Router as ExpressRouter, type RequestHandler } from "express";
 import {
+  ExportBalancePaymentHistoryQueryParams,
+  ExportBalancePaymentHistoryResponse,
   AddPaymentFlagFollowUpBody, AddPaymentFlagFollowUpParams, AddPaymentFlagFollowUpResponse,
   ArchiveOrderDocumentParams, DeleteExtractedOrderWindowsParams, DeleteOrderWindowParams,
   BounceOrderPaymentBody, BounceOrderPaymentParams, BounceOrderPaymentResponse,
@@ -41,7 +43,7 @@ import {
   getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments,
   getOrderRefunds, getOrders, getOrderWindows, getGlassTrackingOrders, getGlassTrackingWorkbookImports, getQuotationRateSubmissions, getPublicUser, getUsers, type DocumentCategory, type OrderDocument, type OrderWindowDocument, type OrderWindowPieceDocument,
   getQrPrintJobs, getQrStickerSettings, getQrStickerSettingsAudit, type QrPrintJobDocument, type QrPrintJobPieceDocument,
-  type GlassTrackingItemDocument, type GlassTrackingOrderDocument,
+  type GlassTrackingItemDocument, type GlassTrackingOrderDocument, type OrderPaymentDocument,
   type OrderPaymentFlagDocument, type PaymentFlagActionDocument, type OrderRefundDocument,
 } from "../lib/mongo";
 import {
@@ -2090,6 +2092,113 @@ router.get("/payments/balance-register", async (req, res): Promise<void> => {
       createdAt: order.createdAt.toISOString(),
     };
   })));
+});
+
+router.get("/payments/balance-register/export", async (req, res): Promise<void> => {
+  const parsed = ExportBalancePaymentHistoryQueryParams.safeParse(req.query);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter valid dates using YYYY-MM-DD." });
+    return;
+  }
+  const { orderDateFrom, orderDateTo, transactionDateFrom, transactionDateTo } = parsed.data;
+  if ((orderDateFrom && orderDateTo && orderDateFrom > orderDateTo) ||
+      (transactionDateFrom && transactionDateTo && transactionDateFrom > transactionDateTo)) {
+    res.status(400).json({ error: "Each date range must end on or after its start date." });
+    return;
+  }
+  const orderFrom = orderDateFrom ? parseDateOnly(orderDateFrom) : null;
+  const orderTo = orderDateTo ? parseDateOnly(orderDateTo) : null;
+  const transactionFrom = transactionDateFrom ? parseDateOnly(transactionDateFrom) : null;
+  const transactionTo = transactionDateTo ? parseDateOnly(transactionDateTo) : null;
+  if ((orderDateFrom && !orderFrom) || (orderDateTo && !orderTo) ||
+      (transactionDateFrom && !transactionFrom) || (transactionDateTo && !transactionTo)) {
+    res.status(400).json({ error: "Enter valid calendar dates." });
+    return;
+  }
+  const actor = await context(req, res, "balance-payment");
+  if (!actor) return;
+
+  const istOffsetMs = 5.5 * 60 * 60 * 1000;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const orderCreatedAt: { $gte?: Date; $lt?: Date } = {};
+  if (orderFrom) orderCreatedAt.$gte = new Date(orderFrom.getTime() - istOffsetMs);
+  if (orderTo) orderCreatedAt.$lt = new Date(orderTo.getTime() + dayMs - istOffsetMs);
+  const hasOrderRange = Boolean(orderFrom || orderTo);
+  const orderQuery: Filter<OrderDocument> = hasOrderRange ? { createdAt: orderCreatedAt } : {};
+  const db = await getMongoDb();
+  const orders = await getOrders(db).find(orderQuery).toArray();
+  if (!orders.length) {
+    res.json(ExportBalancePaymentHistoryResponse.parse([]));
+    return;
+  }
+  const orderById = new Map(orders.map((order) => [order._id, order]));
+  const orderIds = [...orderById.keys()];
+  const receiptPaidAt: { $gte?: Date; $lt?: Date } = {};
+  const refundDate: { $gte?: Date; $lt?: Date } = {};
+  if (transactionFrom) {
+    receiptPaidAt.$gte = new Date(transactionFrom.getTime() - istOffsetMs);
+    refundDate.$gte = transactionFrom;
+  }
+  if (transactionTo) {
+    receiptPaidAt.$lt = new Date(transactionTo.getTime() + dayMs - istOffsetMs);
+    refundDate.$lt = new Date(transactionTo.getTime() + dayMs);
+  }
+  const hasTransactionRange = Boolean(transactionFrom || transactionTo);
+  const paymentQuery: Filter<OrderPaymentDocument> = {
+    orderRecordId: { $in: orderIds },
+    ...(hasTransactionRange ? { paidAt: receiptPaidAt } : {}),
+  };
+  const refundQuery: Filter<OrderRefundDocument> = {
+    orderRecordId: { $in: orderIds },
+    ...(hasTransactionRange ? { refundDate } : {}),
+  };
+  const [receipts, refunds] = await Promise.all([
+    getOrderPayments(db).find(paymentQuery).toArray(),
+    getOrderRefunds(db).find(refundQuery).toArray(),
+  ]);
+  const rows = [
+    ...receipts.map((payment) => {
+      const order = orderById.get(payment.orderRecordId)!;
+      return {
+        id: payment._id,
+        type: "receipt" as const,
+        orderId: order.orderId,
+        clientName: order.clientName,
+        locationName: order.locationName,
+        orderCreatedAt: order.createdAt.toISOString(),
+        transactionDate: payment.paidAt.toISOString(),
+        amount: payment.amount,
+        method: payment.method,
+        status: payment.status,
+        reference: payment.reference,
+        notes: payment.status === "void"
+          ? payment.voidReason
+          : payment.status === "bounced"
+            ? payment.bounceReason
+            : payment.notes,
+        recordedBy: payment.createdBy,
+      };
+    }),
+    ...refunds.map((refund) => {
+      const order = orderById.get(refund.orderRecordId)!;
+      return {
+        id: refund._id,
+        type: "refund" as const,
+        orderId: order.orderId,
+        clientName: order.clientName,
+        locationName: order.locationName,
+        orderCreatedAt: order.createdAt.toISOString(),
+        transactionDate: refund.refundDate.toISOString().slice(0, 10),
+        amount: refund.amount,
+        method: null,
+        status: "refunded" as const,
+        reference: null,
+        notes: refund.notes,
+        recordedBy: refund.createdBy,
+      };
+    }),
+  ].sort((a, b) => new Date(b.transactionDate).getTime() - new Date(a.transactionDate).getTime());
+  res.json(ExportBalancePaymentHistoryResponse.parse(rows));
 });
 
 router.get("/payments/balance-register/:orderRecordId/transactions", async (req, res): Promise<void> => {
