@@ -6329,6 +6329,25 @@ export const CreateOrderWindowResponse = zod.object({
 
 
 /**
+ * @summary Mark every active window, shutter and glass item ready
+ */
+export const MarkAllOrderWindowsReadyParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const markAllOrderWindowsReadyResponseUpdatedWindowsMin = 0;
+
+export const markAllOrderWindowsReadyResponseUpdatedPiecesMin = 0;
+
+
+
+export const MarkAllOrderWindowsReadyResponse = zod.object({
+  "updatedWindows": zod.number().int().min(markAllOrderWindowsReadyResponseUpdatedWindowsMin),
+  "updatedPieces": zod.number().int().min(markAllOrderWindowsReadyResponseUpdatedPiecesMin)
+})
+
+
+/**
  * @summary Permanently delete imported window records
  */
 export const DeleteExtractedOrderWindowsParams = zod.object({
@@ -7356,6 +7375,46 @@ export const CreateConfirmationRecordResponse = zod.object({
 }),zod.null()]),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary List uploaded quotations and measurement sheets available to link
+ */
+export const ListConfirmationRecordLinkOptionsResponse = zod.object({
+  "measurements": zod.array(zod.object({
+  "id": zod.string(),
+  "sheetId": zod.string(),
+  "clientName": zod.string(),
+  "location": zod.string().nullable()
+})),
+  "quotations": zod.array(zod.object({
+  "id": zod.string(),
+  "quotationId": zod.string(),
+  "clientName": zod.string(),
+  "projectName": zod.string().nullable(),
+  "kind": zod.enum(['quotation', 'rate_request'])
+}))
+})
+
+
+/**
+ * @summary Link or unlink a quotation or measurement sheet
+ */
+export const UpdateConfirmationRecordLinkParams = zod.object({
+  "recordId": zod.coerce.string()
+})
+
+export const UpdateConfirmationRecordLinkBody = zod.object({
+  "type": zod.enum(['measurement', 'quotation']),
+  "linkedRecordId": zod.string().nullable()
+})
+
+export const UpdateConfirmationRecordLinkResponse = zod.object({
+  "quotationId": zod.string().nullable(),
+  "quotationRecordId": zod.string().nullable(),
+  "measurementSheetId": zod.string().nullable(),
+  "measurementRecordId": zod.string().nullable()
 })
 
 

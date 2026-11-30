@@ -19,6 +19,8 @@ import {
   GetBalancePaymentTransactionsResponse,
   GetGlassTrackingResponse,
   ImportGlassOrderWorkbookParams, ImportGlassOrderWorkbookResponse,
+  ListConfirmationRecordLinkOptionsResponse,
+  MarkAllOrderWindowsReadyParams, MarkAllOrderWindowsReadyResponse,
   GetPaymentOverviewResponse,
   GetPurchaseOrderRegisterResponse,
   ListOrderDocumentCategoriesResponse,
@@ -36,12 +38,13 @@ import {
   UpdateGlassTrackingBody, UpdateGlassTrackingParams, UpdateGlassTrackingResponse,
   UpdateOrderDocumentCategoryBody, UpdateOrderDocumentCategoryParams, UpdateOrderDocumentCategoryResponse,
   UpdateOrderWindowParams, UpdateOrderWindowResponse, UpdatePaymentFlagBody, UpdatePaymentFlagParams, UpdatePaymentFlagResponse, VoidOrderPaymentBody, VoidOrderPaymentParams, VoidOrderPaymentResponse,
+  UpdateConfirmationRecordLinkBody, UpdateConfirmationRecordLinkParams, UpdateConfirmationRecordLinkResponse,
   UploadOrderDocumentParams, UploadOrderDocumentResponse, UploadQuotationConfirmationDocumentParams,
   UploadQuotationConfirmationDocumentResponse,
 } from "@workspace/api-zod";
 import {
-  getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments,
-  getOrderRefunds, getOrders, getOrderWindows, getGlassTrackingOrders, getGlassTrackingWorkbookImports, getQuotationRateSubmissions, getPublicUser, getUsers, type DocumentCategory, type OrderDocument, type OrderWindowDocument, type OrderWindowPieceDocument,
+  getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getMeasurementVersions, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments,
+  getOrderRefunds, getOrders, getOrderWindows, getGlassTrackingOrders, getGlassTrackingWorkbookImports, getQuotationRateSubmissions, getPublicUser, getUsers, type DocumentCategory, type MeasurementRecordDocument, type OrderDocument, type OrderWindowDocument, type OrderWindowPieceDocument,
   getQrPrintJobs, getQrStickerSettings, getQrStickerSettingsAudit, type QrPrintJobDocument, type QrPrintJobPieceDocument,
   type GlassTrackingItemDocument, type GlassTrackingOrderDocument, type OrderPaymentDocument,
   type OrderPaymentFlagDocument, type PaymentFlagActionDocument, type OrderRefundDocument,
@@ -806,6 +809,66 @@ router.get("/confirmation-records", async (req, res): Promise<void> => {
   }));
 });
 
+router.get("/confirmation-records/link-options", async (req, res): Promise<void> => {
+  if (!(await context(req, res, "confirmation", true))) return;
+  const db = await getMongoDb();
+  const [measurements, quotationDocuments, rateSubmissions] = await Promise.all([
+    getMeasurementRecords(db)
+      .find({}, { projection: { _id: 1, sheetId: 1, legacyId: 1, clientName: 1, location: 1, updatedAt: 1 } })
+      .sort({ updatedAt: -1 })
+      .toArray(),
+    getQuotations(db)
+      .find({ archivedAt: null }, { projection: { _id: 1, quoteNo: 1, customerName: 1, projectName: 1, uploadedDocument: 1, uploadedDocumentVersions: 1, updatedAt: 1 } })
+      .sort({ updatedAt: -1 })
+      .toArray(),
+    getQuotationRateSubmissions(db)
+      .find({ pdfFilename: { $type: "string" } }, { projection: { _id: 1, clientName: 1, location: 1, pdfFilename: 1, pdfStoragePath: 1, pdfGridFsId: 1, updatedAt: 1 } })
+      .sort({ updatedAt: -1 })
+      .toArray(),
+  ]);
+  const measurementIds = measurements.map((measurement) => measurement._id);
+  const uploadedMeasurementVersions = measurementIds.length
+    ? await getMeasurementVersions(db)
+        .find({ recordId: { $in: measurementIds } }, { projection: { recordId: 1 } })
+        .toArray()
+    : [];
+  const uploadedMeasurementIds = new Set(uploadedMeasurementVersions.map((version) => version.recordId));
+  const linkOptions = {
+    measurements: measurements
+      .filter((measurement) => uploadedMeasurementIds.has(measurement._id))
+      .map((measurement) => ({
+        id: measurement._id,
+        sheetId: measurement.sheetId ?? measurement.legacyId ?? measurement._id,
+        clientName: measurement.clientName,
+        location: measurement.location ?? null,
+      })),
+    quotations: [
+      ...quotationDocuments
+        .filter((quotation) => Boolean(
+          quotation.uploadedDocument?.storagePath
+          || quotation.uploadedDocumentVersions?.some((version) => version.storagePath),
+        ))
+        .map((quotation) => ({
+          id: quotation._id,
+          quotationId: quotation.quoteNo,
+          clientName: quotation.customerName,
+          projectName: quotation.projectName || null,
+          kind: "quotation" as const,
+        })),
+      ...rateSubmissions
+        .filter((submission) => Boolean(submission.pdfStoragePath || submission.pdfGridFsId))
+        .map((submission) => ({
+          id: submission._id,
+          quotationId: submission._id,
+          clientName: submission.clientName,
+          projectName: submission.location ?? null,
+          kind: "rate_request" as const,
+        })),
+    ],
+  };
+  res.json(ListConfirmationRecordLinkOptionsResponse.parse(linkOptions));
+});
+
 router.post("/confirmation-records", async (req, res): Promise<void> => {
   const actor = await context(req, res, "confirmation", true);
   if (!actor) return;
@@ -880,6 +943,111 @@ router.post("/confirmation-records", async (req, res): Promise<void> => {
     });
   }
   res.status(201).json({ ...record, orderId: null });
+});
+
+router.patch("/confirmation-records/:recordId/links", async (req, res): Promise<void> => {
+  const params = UpdateConfirmationRecordLinkParams.safeParse(req.params);
+  const body = UpdateConfirmationRecordLinkBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: !params.success ? params.error.message : body.success ? "Invalid link." : body.error.message });
+    return;
+  }
+  const actor = await context(req, res, "confirmation", true);
+  if (!actor) return;
+  const db = await getMongoDb();
+  const records = getConfirmationRecords(db);
+  const record = await records.findOne({ _id: params.data.recordId });
+  if (!record) {
+    res.status(404).json({ error: "Confirmation record not found." });
+    return;
+  }
+
+  const now = new Date();
+  if (body.data.type === "measurement") {
+    let measurement: MeasurementRecordDocument | null = null;
+    if (body.data.linkedRecordId) {
+      measurement = await getMeasurementRecords(db).findOne({ _id: body.data.linkedRecordId });
+      if (!measurement) {
+        res.status(404).json({ error: "Measurement sheet not found." });
+        return;
+      }
+      const uploadedVersion = await getMeasurementVersions(db).findOne({ recordId: measurement._id }, { projection: { _id: 1 } });
+      if (!uploadedVersion) {
+        res.status(400).json({ error: "Upload a measurement sheet before linking it." });
+        return;
+      }
+    }
+    const values = {
+      quotationId: record.quotationId ?? null,
+      quotationRecordId: record.quotationRecordId ?? null,
+      measurementSheetId: measurement ? measurement.sheetId ?? measurement.legacyId ?? measurement._id : null,
+      measurementRecordId: measurement?._id ?? null,
+    };
+    await records.updateOne({ _id: record._id }, { $set: { ...values, updatedAt: now } });
+    res.json(UpdateConfirmationRecordLinkResponse.parse(values));
+    return;
+  }
+
+  let quotationId: string | null = null;
+  let quotationRecordId: string | null = null;
+  let quotationKind: "quotation" | "rate_request" | null = null;
+  if (body.data.linkedRecordId) {
+    const quotation = await getQuotations(db).findOne({ _id: body.data.linkedRecordId, archivedAt: null });
+    if (quotation && (
+      quotation.uploadedDocument?.storagePath
+      || quotation.uploadedDocumentVersions?.some((version) => version.storagePath)
+    )) {
+      quotationId = quotation.quoteNo;
+      quotationRecordId = quotation._id;
+      quotationKind = "quotation";
+    } else {
+      const submission = await getQuotationRateSubmissions(db).findOne({ _id: body.data.linkedRecordId });
+      if (!submission || !submission.pdfFilename || !(submission.pdfStoragePath || submission.pdfGridFsId)) {
+        res.status(404).json({ error: "Uploaded quotation not found." });
+        return;
+      }
+      quotationId = submission._id;
+      quotationRecordId = submission._id;
+      quotationKind = "rate_request";
+    }
+  }
+
+  const previousQuotationRecordId = record.quotationRecordId ?? null;
+  if (previousQuotationRecordId && previousQuotationRecordId !== quotationRecordId) {
+    await getQuotations(db).updateOne(
+      { _id: previousQuotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+    await getQuotationRateSubmissions(db).updateOne(
+      { _id: previousQuotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+  }
+  const values = {
+    quotationId,
+    quotationRecordId,
+    measurementSheetId: record.measurementSheetId ?? null,
+    measurementRecordId: record.measurementRecordId ?? null,
+  };
+  await records.updateOne({ _id: record._id }, { $set: { ...values, updatedAt: now } });
+  if (quotationRecordId && quotationKind === "quotation") {
+    await getQuotations(db).updateOne(
+      { _id: quotationRecordId },
+      {
+        $set: { outcomeStatus: "won", lostReason: null, outcomeSource: "confirmation", updatedAt: now },
+        $addToSet: { confirmationRecordIds: record._id },
+      },
+    );
+  } else if (quotationRecordId && quotationKind === "rate_request") {
+    await getQuotationRateSubmissions(db).updateOne(
+      { _id: quotationRecordId },
+      {
+        $set: { outcomeStatus: "won", lostReason: null, outcomeSource: "confirmation", updatedAt: now },
+        $addToSet: { confirmationRecordIds: record._id },
+      },
+    );
+  }
+  res.json(UpdateConfirmationRecordLinkResponse.parse(values));
 });
 
 router.patch("/confirmation-records/:recordId/client-decision", async (req, res): Promise<void> => {
@@ -1049,12 +1217,35 @@ router.post("/orders/:id/confirmation-records/:recordId/attach", async (req, res
   if (!latestVersionNumber) { res.status(400).json({ error: "Upload a confirmation file before linking it to an order." }); return; }
   const orderDocuments = getOrderDocumentMetadata(db);
   const now = new Date();
+  const latestFile = <T extends { versionNumber?: number }>(versions: T[]) =>
+    versions.reduce<{ file: T; versionNumber: number } | null>((latest, file, index) => {
+      const versionNumber = file.versionNumber ?? index + 1;
+      return !latest || versionNumber >= latest.versionNumber ? { file, versionNumber } : latest;
+    }, null)?.file ?? null;
+  const latestPdf = latestFile(record.pdfVersions);
+  const latestExcel = latestFile(record.excelVersions);
+  let excelConfirmationInfo = record.excelConfirmationInfo ?? null;
+  if (latestExcel && !excelConfirmationInfo) {
+    const excelPath = resolveProjectUploadPath(latestExcel.storagePath);
+    if (!excelPath) {
+      res.status(409).json({ error: "The linked confirmation workbook is unavailable. Re-upload its Excel file, then link it to the order again." });
+      return;
+    }
+    try {
+      excelConfirmationInfo = await extractConfirmationInfo(await readFile(excelPath), latestExcel.filename);
+      await records.updateOne({ _id: record._id }, { $set: { excelConfirmationInfo, updatedAt: now } });
+    } catch (error) {
+      req.log.warn({ err: error, recordId: record._id }, "Could not extract the linked confirmation workbook");
+      res.status(409).json({ error: "The linked confirmation workbook could not be read. Re-upload its Excel file, then link it to the order again." });
+      return;
+    }
+  }
   const files = [
-    ...record.pdfVersions.slice(-1).map((file) => ({ file, kind: "pdf" })),
-    ...record.excelVersions.slice(-1).map((file) => ({ file, kind: "excel" })),
+    ...(latestPdf ? [{ file: latestPdf, kind: "pdf" as const }] : []),
+    ...(latestExcel ? [{ file: latestExcel, kind: "excel" as const }] : []),
   ];
   for (const { file, kind } of files) {
-    const confirmationInfo = file === record.excelVersions.at(-1) ? record.excelConfirmationInfo : null;
+    const confirmationInfo = kind === "excel" ? excelConfirmationInfo : null;
     const existing = await orderDocuments.findOne({ orderRecordId, confirmationRecordId: record._id, confirmationFileKind: kind, archivedAt: { $exists: false } } as any);
     const values = {
       filename: file.filename, category: "confirmation", confirmationFileKind: kind, confirmationVersion: file.versionNumber ?? latestVersionNumber,
@@ -1496,6 +1687,64 @@ router.post("/orders/:id/windows", async (req, res): Promise<void> => {
       ], location: b.data.location ?? null, glassType: b.data.glassType ?? null, meshType: order.meshType ?? null, glassShutterCount: b.data.glassShutterCount ?? null, glassShutterReadyCount: b.data.glassShutterReadyCount ?? 0, meshShutterCount: b.data.meshShutterCount ?? null, meshShutterReadyCount: b.data.meshShutterReadyCount ?? 0, frameStatus: hasModuleEdit(actor, "window-readiness") ? b.data.frameStatus : "pending", shutterStatus: hasModuleEdit(actor, "window-readiness") ? b.data.shutterStatus : "pending", glassStatus: hasModuleEdit(actor, "glass-procurement") ? b.data.glassStatus : "pending", pendingReason: hasModuleEdit(actor, "window-readiness") ? b.data.pendingReason ?? null : null, sqFt: Math.round((b.data.widthMm * b.data.heightMm / 92903.04) * 1000) / 1000, source: "manual", sourceFilename: null, createdBy: actor.id, createdAt: now, updatedBy: actor.id, updatedAt: now };
   try { await getOrderWindows(await getMongoDb()).insertOne(w); } catch (e) { if ((e as any)?.code === 11000) { res.status(409).json({ error: "Window number already exists for this order." }); return; } throw e; }
    await event(p.data.id, actor, "window.created", `Added window ${w.windowNo}.`); res.status(201).json(CreateOrderWindowResponse.parse(windowResponse(w, order)));
+});
+router.post("/orders/:id/windows/mark-all-ready", async (req, res): Promise<void> => {
+  const params = MarkAllOrderWindowsReadyParams.safeParse(req.params);
+  if (!params.success) { res.status(400).json({ error: params.error.message }); return; }
+  const actor = await context(req, res);
+  if (!actor) return;
+  const order = await orderExists(params.data.id, res);
+  if (!order) return;
+  if (!requireModuleEdit(actor, res, "window-readiness")) return;
+  if (!requireModuleEdit(actor, res, "glass-procurement")) return;
+
+  const db = await getMongoDb();
+  const windows = await getOrderWindows(db).find({ orderRecordId: params.data.id, archivedAt: null }).toArray();
+  const operations: Array<{
+    updateOne: {
+      filter: { _id: string; orderRecordId: string; archivedAt: null };
+      update: { $set: Partial<OrderWindowDocument> };
+    };
+  }> = [];
+  let updatedPieces = 0;
+  for (const window of windows) {
+    const pieces = window.pieces?.map((piece) => {
+      if (piece.status !== "ready") updatedPieces += 1;
+      return { ...piece, status: "ready" as const };
+    });
+    const needsUpdate = window.frameStatus !== "ready"
+      || window.shutterStatus !== "ready"
+      || window.glassStatus !== "received"
+      || window.pendingReason !== null
+      || Boolean(window.pieces?.some((piece) => piece.status !== "ready"))
+      || (window.glassShutterCount != null && window.glassShutterReadyCount !== window.glassShutterCount)
+      || (window.meshShutterCount != null && window.meshShutterReadyCount !== window.meshShutterCount);
+    if (!needsUpdate) continue;
+
+    const changes: Partial<OrderWindowDocument> = {
+      frameStatus: "ready",
+      shutterStatus: "ready",
+      glassStatus: "received",
+      pendingReason: null,
+      updatedAt: new Date(),
+      updatedBy: actor.id,
+    };
+    if (pieces) changes.pieces = pieces;
+    if (window.glassShutterCount != null) changes.glassShutterReadyCount = window.glassShutterCount;
+    if (window.meshShutterCount != null) changes.meshShutterReadyCount = window.meshShutterCount;
+    operations.push({
+      updateOne: {
+        filter: { _id: window._id, orderRecordId: params.data.id, archivedAt: null },
+        update: { $set: changes },
+      },
+    });
+  }
+
+  if (operations.length) {
+    await getOrderWindows(db).bulkWrite(operations);
+    await event(params.data.id, actor, "windows.bulk.ready", `Marked ${operations.length} window(s) ready, including ${updatedPieces} frame and shutter piece(s).`);
+  }
+  res.json(MarkAllOrderWindowsReadyResponse.parse({ updatedWindows: operations.length, updatedPieces }));
 });
 router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> => {
   const p = UpdateOrderWindowParams.safeParse(req.params), b = UpdateOrderWindowBody.safeParse(req.body); if (!p.success) { res.status(400).json({ error: p.error.message }); return; } if (!b.success) { res.status(400).json({ error: b.error.message }); return; }

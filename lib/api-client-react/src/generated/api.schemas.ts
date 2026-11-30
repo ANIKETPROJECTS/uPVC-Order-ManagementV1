@@ -1326,6 +1326,13 @@ export interface OrderWindowUpdate {
 
 export type OrderWindowList = OrderWindow[];
 
+export interface BulkOrderWindowReadinessResult {
+  /** @minimum 0 */
+  updatedWindows: number;
+  /** @minimum 0 */
+  updatedPieces: number;
+}
+
 export type GlassTrackingStatus = typeof GlassTrackingStatus[keyof typeof GlassTrackingStatus];
 
 
@@ -1976,6 +1983,61 @@ export interface ConfirmationRecordInput {
   location: string;
   quotationId?: string;
   measurementSheetId?: string;
+}
+
+export type ConfirmationRecordLinkOptionsMeasurementsItem = {
+  id: string;
+  sheetId: string;
+  clientName: string;
+  /** @nullable */
+  location: string | null;
+};
+
+export type ConfirmationRecordLinkOptionsQuotationsItemKind = typeof ConfirmationRecordLinkOptionsQuotationsItemKind[keyof typeof ConfirmationRecordLinkOptionsQuotationsItemKind];
+
+
+export const ConfirmationRecordLinkOptionsQuotationsItemKind = {
+  quotation: 'quotation',
+  rate_request: 'rate_request',
+} as const;
+
+export type ConfirmationRecordLinkOptionsQuotationsItem = {
+  id: string;
+  quotationId: string;
+  clientName: string;
+  /** @nullable */
+  projectName: string | null;
+  kind: ConfirmationRecordLinkOptionsQuotationsItemKind;
+};
+
+export interface ConfirmationRecordLinkOptions {
+  measurements: ConfirmationRecordLinkOptionsMeasurementsItem[];
+  quotations: ConfirmationRecordLinkOptionsQuotationsItem[];
+}
+
+export type ConfirmationRecordLinkInputType = typeof ConfirmationRecordLinkInputType[keyof typeof ConfirmationRecordLinkInputType];
+
+
+export const ConfirmationRecordLinkInputType = {
+  measurement: 'measurement',
+  quotation: 'quotation',
+} as const;
+
+export interface ConfirmationRecordLinkInput {
+  type: ConfirmationRecordLinkInputType;
+  /** @nullable */
+  linkedRecordId: string | null;
+}
+
+export interface ConfirmationRecordLinks {
+  /** @nullable */
+  quotationId: string | null;
+  /** @nullable */
+  quotationRecordId: string | null;
+  /** @nullable */
+  measurementSheetId: string | null;
+  /** @nullable */
+  measurementRecordId: string | null;
 }
 
 export interface ConfirmationRecordFileUpload {

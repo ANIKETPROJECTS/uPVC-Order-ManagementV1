@@ -3,10 +3,11 @@ import type { FormEvent } from 'react';
 import { Link } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { getListOrdersQueryKey, useListOrders } from '@workspace/api-client-react';
-import type { Order, User } from '@workspace/api-client-react';
+import type { ConfirmationRecordLinkOptions, Order, User } from '@workspace/api-client-react';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { BadgeCheck, FileText, Loader2, Search, Upload } from 'lucide-react';
 
@@ -101,6 +102,15 @@ export default function ConfirmationFirstRegister({ user }: { user: User }) {
   const [showUploadForm, setShowUploadForm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attachTarget, setAttachTarget] = useState<Record<string, string>>({});
+  const [linkOptions, setLinkOptions] = useState<ConfirmationRecordLinkOptions | null>(null);
+  const [linkOptionsLoading, setLinkOptionsLoading] = useState(false);
+  const [linkOptionsError, setLinkOptionsError] = useState('');
+  const [linkEditor, setLinkEditor] = useState<{
+    record: ConfirmationRecord;
+    type: 'measurement' | 'quotation';
+    linkedRecordId: string;
+    query: string;
+  } | null>(null);
   const [fields, setFields] = useState({ clientName: '', location: '', quotationId: '', measurementSheetId: '' });
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [excelFile, setExcelFile] = useState<File | null>(null);
@@ -188,6 +198,52 @@ export default function ConfirmationFirstRegister({ user }: { user: User }) {
     }
   };
 
+  const openLinkEditor = async (record: ConfirmationRecord, type: 'measurement' | 'quotation') => {
+    setLinkEditor({
+      record,
+      type,
+      linkedRecordId: type === 'measurement' ? record.measurementRecordId ?? '' : record.quotationRecordId ?? '',
+      query: '',
+    });
+    if (linkOptions) return;
+    setLinkOptionsLoading(true);
+    setLinkOptionsError('');
+    try {
+      const response = await fetch(apiUrl('/confirmation-records/link-options'));
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Uploaded records could not be loaded.');
+      setLinkOptions(result as ConfirmationRecordLinkOptions);
+    } catch (error) {
+      setLinkOptionsError(error instanceof Error ? error.message : 'Uploaded records could not be loaded.');
+    } finally {
+      setLinkOptionsLoading(false);
+    }
+  };
+
+  const saveRecordLink = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!linkEditor) return;
+    setBusy(true);
+    try {
+      const response = await fetch(apiUrl(`/confirmation-records/${linkEditor.record._id}/links`), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: linkEditor.type, linkedRecordId: linkEditor.linkedRecordId || null }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Could not link the uploaded record.');
+      const label = linkEditor.type === 'measurement' ? 'Measurement linked' : 'Quotation linked';
+      toast({ title: label, description: `${linkEditor.record.confirmationId} was updated.` });
+      setLinkEditor(null);
+      await refresh();
+      void queryClient.invalidateQueries();
+    } catch (error) {
+      toast({ title: 'Could not save link', description: error instanceof Error ? error.message : 'Try again.', variant: 'destructive' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const saveVersion = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!versionEditor) return;
@@ -215,6 +271,17 @@ export default function ConfirmationFirstRegister({ user }: { user: User }) {
   };
 
   const editable = canEdit(user);
+  const linkQuery = linkEditor?.query.trim().toLocaleLowerCase() ?? '';
+  const filteredMeasurements = (linkOptions?.measurements ?? []).filter((measurement) =>
+    `${measurement.sheetId} ${measurement.clientName} ${measurement.location ?? ''}`.toLocaleLowerCase().includes(linkQuery)
+    || measurement.id === linkEditor?.linkedRecordId,
+  );
+  const filteredQuotations = (linkOptions?.quotations ?? []).filter((quotation) =>
+    `${quotation.quotationId} ${quotation.clientName} ${quotation.projectName ?? ''}`.toLocaleLowerCase().includes(linkQuery)
+    || quotation.id === linkEditor?.linkedRecordId,
+  );
+  const linkChoiceCount = linkEditor?.type === 'measurement' ? linkOptions?.measurements.length ?? 0 : linkOptions?.quotations.length ?? 0;
+  const filteredLinkChoiceCount = linkEditor?.type === 'measurement' ? filteredMeasurements.length : filteredQuotations.length;
   return <AppShell user={user} title="Confirmation register" eyebrow="Confirmation-first register">
     <main className="space-y-4 pb-8" data-testid="page-confirmation-register">
       <header className="flex flex-wrap items-end justify-between gap-4 rounded-2xl border border-border/70 bg-card/80 p-5 shadow-sm sm:p-6">
@@ -255,8 +322,14 @@ export default function ConfirmationFirstRegister({ user }: { user: User }) {
                         <td className="px-3 py-3">{record.orderRecordId && canViewOrders(user)
                           ? <Link href={`/order-hub/${encodeURIComponent(record.orderRecordId)}?tab=confirmation-info`} className="font-mono font-bold text-primary hover:underline" data-testid={`link-confirmation-order-${record.confirmationId}`}>{record.confirmationId}</Link>
                           : <code className="font-mono font-bold text-primary">{record.confirmationId}</code>}<p className="mt-1 max-w-[180px] truncate font-medium text-foreground" title={record.clientName}>{record.clientName}</p></td>
-                        <td className="px-3 py-3">{record.quotationId && <Link href={`/quotations-rates?quote=${encodeURIComponent(record.quotationId)}`} className="font-mono font-semibold text-primary hover:underline">{record.quotationId}</Link>}</td>
-                        <td className="px-3 py-3">{record.measurementSheetId && <Link href={record.measurementRecordId ? `/measurements/${record.measurementRecordId}` : '/measurements'} className="font-mono font-semibold text-primary hover:underline">{record.measurementSheetId}</Link>}</td>
+                        <td className="px-3 py-3"><div className="flex min-w-[140px] flex-wrap items-center gap-1.5">
+                          {record.quotationId && <Link href={`/quotations-rates?quote=${encodeURIComponent(record.quotationId)}`} className="font-mono font-semibold text-primary hover:underline">{record.quotationId}</Link>}
+                          {editable && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={busy} onClick={() => void openLinkEditor(record, 'quotation')} data-testid={`button-link-quotation-${record.confirmationId}`}>{record.quotationId ? 'Change' : 'Link'}</Button>}
+                        </div></td>
+                        <td className="px-3 py-3"><div className="flex min-w-[150px] flex-wrap items-center gap-1.5">
+                          {record.measurementSheetId && <Link href={record.measurementRecordId ? `/measurements/${record.measurementRecordId}` : '/measurements'} className="font-mono font-semibold text-primary hover:underline">{record.measurementSheetId}</Link>}
+                          {editable && <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={busy} onClick={() => void openLinkEditor(record, 'measurement')} data-testid={`button-link-measurement-${record.confirmationId}`}>{record.measurementSheetId ? 'Change' : 'Link'}</Button>}
+                        </div></td>
                         <td className="px-3 py-3">{record.orderRecordId && record.orderId
                           ? canViewOrders(user) ? <Link href={`/order-hub/${record.orderRecordId}`} className="font-mono font-semibold text-primary hover:underline">{record.orderId}</Link> : <span className="font-mono">{record.orderId}</span>
                           : editable && canViewOrders(user) ? <div className="flex min-w-[185px] gap-1"><select value={attachTarget[record._id] || ''} onChange={(event) => setAttachTarget({ ...attachTarget, [record._id]: event.target.value })} className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-[10px]" aria-label={`Link order to ${record.confirmationId}`}><option value="">Not linked</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.orderId} · {order.clientName}</option>)}</select>{attachTarget[record._id] && <Button size="sm" variant="outline" className="h-8 px-2 text-[10px]" disabled={busy} onClick={() => void attachToOrder(record)}>Link</Button>}</div> : <span className="text-muted-foreground">Not linked</span>}</td>
@@ -282,6 +355,43 @@ export default function ConfirmationFirstRegister({ user }: { user: User }) {
           <label className="grid gap-1 text-xs font-medium">Updated PDF (optional)<input type="file" accept=".pdf" onChange={(event) => setVersionEditor({ ...versionEditor, pdfFile: event.target.files?.[0] ?? null })} /></label>
           <label className="grid gap-1 text-xs font-medium">Updated Excel (optional)<input type="file" accept=".xlsx,.xls" onChange={(event) => setVersionEditor({ ...versionEditor, excelFile: event.target.files?.[0] ?? null })} /></label>
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setVersionEditor(null)}>Cancel</Button><Button type="submit" disabled={busy}>{busy ? 'Uploading…' : 'Save version'}</Button></div>
+        </form>
+      </div>}
+      {linkEditor && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setLinkEditor(null); }}>
+        <form onSubmit={(event) => void saveRecordLink(event)} className="w-full min-w-0 max-w-lg space-y-4 rounded-xl border bg-card p-5 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="confirmation-link-title" data-testid="dialog-confirmation-link">
+          <div>
+            <h2 id="confirmation-link-title" className="font-display text-lg font-bold">Link {linkEditor.type === 'measurement' ? 'measurement sheet' : 'quotation'}</h2>
+            <p className="text-sm text-muted-foreground">Choose an uploaded record for {linkEditor.record.confirmationId}. Existing confirmation files and order links will not change.</p>
+          </div>
+          {linkOptionsLoading ? <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground"><Loader2 size={16} className="animate-spin" />Loading uploaded records…</div>
+            : linkOptionsError ? <div className="space-y-2"><p className="text-sm text-destructive">{linkOptionsError}</p><Button type="button" variant="outline" size="sm" onClick={() => { setLinkOptions(null); void openLinkEditor(linkEditor.record, linkEditor.type); }}>Try again</Button></div>
+              : <>
+                <Input value={linkEditor.query} onChange={(event) => setLinkEditor({ ...linkEditor, query: event.target.value })} placeholder={`Search ${linkEditor.type === 'measurement' ? 'sheet ID or client' : 'quote ID or client'}`} aria-label="Search uploaded records" />
+                <label className="grid min-w-0 gap-1 text-xs font-medium">
+                  Uploaded {linkEditor.type === 'measurement' ? 'measurement' : 'quotation'}
+                  <Select value={linkEditor.linkedRecordId || '__not_linked__'} onValueChange={(value) => setLinkEditor({ ...linkEditor, linkedRecordId: value === '__not_linked__' ? '' : value })}>
+                    <SelectTrigger className="h-10 w-full min-w-0 bg-background text-sm" aria-label={`Choose ${linkEditor.type === 'measurement' ? 'measurement' : 'quotation'}`} data-testid="select-confirmation-link-target"><SelectValue placeholder="Not linked" /></SelectTrigger>
+                    <SelectContent className="w-[var(--radix-select-trigger-width)] max-w-[calc(100vw-2rem)]">
+                      <SelectItem value="__not_linked__">Not linked</SelectItem>
+                    {linkEditor.type === 'measurement'
+                      ? filteredMeasurements.map((measurement) => {
+                        const label = `${measurement.sheetId} · ${measurement.clientName}${measurement.location ? ` · ${measurement.location}` : ''}`;
+                        return <SelectItem key={measurement.id} value={measurement.id} className="min-w-0"><span className="block w-full min-w-0 truncate" title={label}>{label}</span></SelectItem>;
+                      })
+                      : filteredQuotations.map((quotation) => {
+                        const label = `${quotation.quotationId} · ${quotation.clientName}${quotation.projectName ? ` · ${quotation.projectName}` : ''}`;
+                        return <SelectItem key={quotation.id} value={quotation.id} className="min-w-0"><span className="block w-full min-w-0 truncate" title={label}>{label}</span></SelectItem>;
+                      })}
+                    </SelectContent>
+                  </Select>
+                </label>
+                {linkChoiceCount === 0 && <p className="text-xs text-muted-foreground">No uploaded {linkEditor.type === 'measurement' ? 'measurement sheets' : 'quotations'} are available to link.</p>}
+                {linkChoiceCount > 0 && filteredLinkChoiceCount === 0 && <p className="text-xs text-muted-foreground">No uploaded records match that search.</p>}
+              </>}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setLinkEditor(null)}>Cancel</Button>
+            <Button type="submit" disabled={busy || linkOptionsLoading || Boolean(linkOptionsError) || !linkOptions}>{busy ? 'Saving…' : 'Save link'}</Button>
+          </div>
         </form>
       </div>}
       <p className="px-1 text-[10px] text-muted-foreground">Legacy confirmation files remain available from their order documents. They are not auto-paired into new records.</p>

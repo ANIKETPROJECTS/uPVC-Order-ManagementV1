@@ -26,6 +26,7 @@ import type {
   BalancePaymentExportRowList,
   BalancePaymentRegisterList,
   BalancePaymentTransactions,
+  BulkOrderWindowReadinessResult,
   CancelQrPrintJob200,
   ChatConversation,
   ChatGroup,
@@ -45,6 +46,9 @@ import type {
   ConfirmationRecord,
   ConfirmationRecordFileUpload,
   ConfirmationRecordInput,
+  ConfirmationRecordLinkInput,
+  ConfirmationRecordLinkOptions,
+  ConfirmationRecordLinks,
   ConfirmationRecordList,
   ConfirmationReextractInput,
   CreateOrderGrievance,
@@ -11890,6 +11894,80 @@ export const useCreateOrderWindow = <TError = ErrorType<unknown>,
       return useMutation(getCreateOrderWindowMutationOptions(options));
     }
 
+export const getMarkAllOrderWindowsReadyUrl = (id: string,) => {
+
+
+
+
+  return `/api/orders/${id}/windows/mark-all-ready`
+}
+
+/**
+ * @summary Mark every active window, shutter and glass item ready
+ */
+export const markAllOrderWindowsReady = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<BulkOrderWindowReadinessResult> => {
+
+  return customFetch<BulkOrderWindowReadinessResult>(getMarkAllOrderWindowsReadyUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getMarkAllOrderWindowsReadyMutationKey = () => ['markAllOrderWindowsReady'] as const;
+
+export const getMarkAllOrderWindowsReadyMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markAllOrderWindowsReady>>, TError,MarkAllOrderWindowsReadyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof markAllOrderWindowsReady>>, TError,MarkAllOrderWindowsReadyMutationVariables, TContext> => {
+
+const mutationKey = getMarkAllOrderWindowsReadyMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof markAllOrderWindowsReady>>, MarkAllOrderWindowsReadyMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  markAllOrderWindowsReady(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type MarkAllOrderWindowsReadyMutationResult = NonNullable<Awaited<ReturnType<typeof markAllOrderWindowsReady>>>
+
+    export type MarkAllOrderWindowsReadyMutationError = ErrorType<void>
+    export type MarkAllOrderWindowsReadyMutationVariables = {id: string}
+
+    /**
+ * @summary Mark every active window, shutter and glass item ready
+ */
+export const useMarkAllOrderWindowsReady = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof markAllOrderWindowsReady>>, TError,MarkAllOrderWindowsReadyMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof markAllOrderWindowsReady>>,
+        TError,
+        MarkAllOrderWindowsReadyMutationVariables,
+        TContext
+      > => {
+      return useMutation(getMarkAllOrderWindowsReadyMutationOptions(options));
+    }
+
 export const getDeleteExtractedOrderWindowsUrl = (id: string,) => {
 
 
@@ -13468,6 +13546,172 @@ export const useCreateConfirmationRecord = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateConfirmationRecordMutationOptions(options));
+    }
+
+export const getListConfirmationRecordLinkOptionsUrl = () => {
+
+
+
+
+  return `/api/confirmation-records/link-options`
+}
+
+/**
+ * @summary List uploaded quotations and measurement sheets available to link
+ */
+export const listConfirmationRecordLinkOptions = async ( options?: Parameters<typeof customFetch>[1]): Promise<ConfirmationRecordLinkOptions> => {
+
+  return customFetch<ConfirmationRecordLinkOptions>(getListConfirmationRecordLinkOptionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListConfirmationRecordLinkOptionsQueryKey = () => {
+    return [
+    `/api/confirmation-records/link-options`
+    ] as const;
+    }
+
+
+export const getListConfirmationRecordLinkOptionsQueryOptions = <TData = Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListConfirmationRecordLinkOptionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>> = ({ signal }) => listConfirmationRecordLinkOptions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListConfirmationRecordLinkOptionsQueryResult = NonNullable<Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>>
+export type ListConfirmationRecordLinkOptionsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List uploaded quotations and measurement sheets available to link
+ */
+
+export function useListConfirmationRecordLinkOptions<TData = Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listConfirmationRecordLinkOptions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListConfirmationRecordLinkOptionsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateConfirmationRecordLinkUrl = (recordId: string,) => {
+
+
+
+
+  return `/api/confirmation-records/${recordId}/links`
+}
+
+/**
+ * @summary Link or unlink a quotation or measurement sheet
+ */
+export const updateConfirmationRecordLink = async (recordId: string,
+    confirmationRecordLinkInput: ConfirmationRecordLinkInput, options?: Parameters<typeof customFetch>[1]): Promise<ConfirmationRecordLinks> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ConfirmationRecordLinks>(getUpdateConfirmationRecordLinkUrl(recordId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmationRecordLinkInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateConfirmationRecordLinkMutationKey = () => ['updateConfirmationRecordLink'] as const;
+
+export const getUpdateConfirmationRecordLinkMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecordLink>>, TError,UpdateConfirmationRecordLinkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecordLink>>, TError,UpdateConfirmationRecordLinkMutationVariables, TContext> => {
+
+const mutationKey = getUpdateConfirmationRecordLinkMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateConfirmationRecordLink>>, UpdateConfirmationRecordLinkMutationVariables> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  updateConfirmationRecordLink(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateConfirmationRecordLinkMutationResult = NonNullable<Awaited<ReturnType<typeof updateConfirmationRecordLink>>>
+    export type UpdateConfirmationRecordLinkMutationBody = BodyType<ConfirmationRecordLinkInput>
+    export type UpdateConfirmationRecordLinkMutationError = ErrorType<void>
+    export type UpdateConfirmationRecordLinkMutationVariables = {recordId: string;data: BodyType<ConfirmationRecordLinkInput>}
+
+    /**
+ * @summary Link or unlink a quotation or measurement sheet
+ */
+export const useUpdateConfirmationRecordLink = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecordLink>>, TError,UpdateConfirmationRecordLinkMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateConfirmationRecordLink>>,
+        TError,
+        UpdateConfirmationRecordLinkMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateConfirmationRecordLinkMutationOptions(options));
     }
 
 export const getUpdateConfirmationRecordDecisionUrl = (recordId: string,) => {

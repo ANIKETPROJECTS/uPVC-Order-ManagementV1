@@ -3203,6 +3203,28 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OrderWindow"
+  /orders/{id}/windows/mark-all-ready:
+    post:
+      operationId: markAllOrderWindowsReady
+      tags: [orders]
+      summary: Mark every active window, shutter and glass item ready
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Readiness update counts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BulkOrderWindowReadinessResult"
+        "403":
+          description: Window readiness and glass procurement edit access are required
+        "404":
+          description: Order not found
   /orders/{id}/windows/extracted:
     delete:
       operationId: deleteExtractedOrderWindows
@@ -3604,6 +3626,37 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConfirmationRecord" }
+  /confirmation-records/link-options:
+    get:
+      operationId: listConfirmationRecordLinkOptions
+      tags: [orders]
+      summary: List uploaded quotations and measurement sheets available to link
+      responses:
+        "200":
+          description: Uploaded records available for linking
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmationRecordLinkOptions" }
+  /confirmation-records/{recordId}/links:
+    patch:
+      operationId: updateConfirmationRecordLink
+      tags: [orders]
+      summary: Link or unlink a quotation or measurement sheet
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmationRecordLinkInput" }
+      responses:
+        "200":
+          description: Saved confirmation links
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmationRecordLinks" }
+        "400": { description: Linked record is missing or invalid }
+        "404": { description: Confirmation or linked record not found }
   /confirmation-records/{recordId}/client-decision:
     patch:
       operationId: updateConfirmationRecordDecision
@@ -5557,6 +5610,16 @@ components:
       type: array
       items:
         $ref: "#/components/schemas/OrderWindow"
+    BulkOrderWindowReadinessResult:
+      type: object
+      properties:
+        updatedWindows:
+          type: integer
+          minimum: 0
+        updatedPieces:
+          type: integer
+          minimum: 0
+      required: [updatedWindows, updatedPieces]
     GlassTrackingStatus:
       type: string
       enum: [glass_input_pending, pending, partial, received]
@@ -6350,6 +6413,45 @@ components:
         quotationId: { type: string }
         measurementSheetId: { type: string }
       required: [clientName, location]
+    ConfirmationRecordLinkOptions:
+      type: object
+      properties:
+        measurements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              sheetId: { type: string }
+              clientName: { type: string }
+              location: { type: ["string", "null"] }
+            required: [id, sheetId, clientName, location]
+        quotations:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              quotationId: { type: string }
+              clientName: { type: string }
+              projectName: { type: ["string", "null"] }
+              kind: { type: string, enum: [quotation, rate_request] }
+            required: [id, quotationId, clientName, projectName, kind]
+      required: [measurements, quotations]
+    ConfirmationRecordLinkInput:
+      type: object
+      properties:
+        type: { type: string, enum: [measurement, quotation] }
+        linkedRecordId: { type: ["string", "null"] }
+      required: [type, linkedRecordId]
+    ConfirmationRecordLinks:
+      type: object
+      properties:
+        quotationId: { type: ["string", "null"] }
+        quotationRecordId: { type: ["string", "null"] }
+        measurementSheetId: { type: ["string", "null"] }
+        measurementRecordId: { type: ["string", "null"] }
+      required: [quotationId, quotationRecordId, measurementSheetId, measurementRecordId]
     ConfirmationRecordFileUpload:
       type: object
       properties:
