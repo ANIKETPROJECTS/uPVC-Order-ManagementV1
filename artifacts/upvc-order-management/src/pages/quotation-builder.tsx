@@ -914,16 +914,16 @@ function RateApprovalDesk({ user, activePane, onCreate }: { user: User; activePa
                   : visibleSubmissions.length === 0 ? <div className="p-6 text-center text-sm text-muted-foreground" data-testid="state-rate-submissions-no-results">No requests match this search.</div>
                   : <div className="overflow-x-auto">
                      <table className="w-full min-w-[1100px] border-collapse text-left text-xs" data-testid="table-rate-submissions">
-                      <thead className="bg-muted/50 text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">
-                         <tr><th className="px-4 py-3">Request ID</th><th className="px-4 py-3">Client / Order</th><th className="px-3 py-3">Qty</th><th className="px-3 py-3">Sq.Ft</th><th className="px-3 py-3">Glass Type</th><th className="px-3 py-3">Priority</th><th className="px-3 py-3">Location</th><th className="px-3 py-3">Status</th><th className="px-4 py-3">Action</th></tr>
+                        <thead className="bg-muted/70 text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">
+                          <tr><th className="border border-border px-4 py-3">Request ID</th><th className="border border-border px-4 py-3">Client / Order</th><th className="border border-border px-3 py-3">Qty</th><th className="border border-border px-3 py-3">Sq.Ft</th><th className="border border-border px-3 py-3">Glass Type</th><th className="border border-border px-3 py-3">Priority</th><th className="border border-border px-3 py-3">Location</th><th className="border border-border px-3 py-3">Status</th><th className="border border-border px-4 py-3">Action</th></tr>
                       </thead>
                       <tbody className="divide-y divide-border/70">
                         {visibleSubmissions.map((submission) => <tr key={submission.id} className="align-top" data-testid={`row-rate-submission-${submission.id}`}>
-                          <td className="px-4 py-3">
+                          <td className="border border-border px-4 py-3">
                             <code className="font-mono text-[11px] font-bold text-primary" data-testid={`text-rate-request-id-${submission.id}`}>{submission.id}</code>
                             <p className="mt-1 text-[10px] text-muted-foreground">Avg. {Number(submission.averageSqFtPerQty).toFixed(2)} sq. ft. / window</p>
                           </td>
-                          <td className="max-w-[220px] px-4 py-3">
+                          <td className="max-w-[220px] border border-border px-4 py-3">
                             <p className="truncate font-semibold">{submission.clientName}</p>
                             {submission.orderId && <p className="mt-1 text-[10px] font-semibold text-primary" data-testid={`text-rate-order-id-${submission.id}`}>{submission.orderId}</p>}
                             {submission.quotationId && <button type="button" className="mt-1 block text-[10px] font-semibold text-primary hover:underline" data-testid={`link-rate-quotation-${submission.id}`} onClick={() => navigate(`/quotations-rates?section=quotations&quote=${encodeURIComponent(submission.quotationRecordId || '')}`)}>Linked quotation {submission.quotationId}</button>}
@@ -935,12 +935,12 @@ function RateApprovalDesk({ user, activePane, onCreate }: { user: User; activePa
                             </div>}
                             {submission.status === 'rated' && canManageSubmission(submission) ? pdfInput(submission) : null}
                           </td>
-                          <td className="px-3 py-3 tabular-nums">{submission.windowQty}</td>
-                          <td className="px-3 py-3 tabular-nums">{submission.totalSqFt.toLocaleString('en-IN')}</td>
-                          <td className="px-3 py-3">{submission.glassType}</td>
-                           <td className="px-3 py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${submission.priority === 'urgent' ? 'bg-rose-50 text-rose-700' : 'bg-muted text-muted-foreground'}`}>{submission.priority === 'urgent' ? 'Urgent' : 'Normal'}</span></td>
-                          <td className="px-3 py-3">{submission.location || <span className="text-muted-foreground">—</span>}</td>
-                          <td className="px-3 py-3">
+                          <td className="border border-border px-3 py-3 tabular-nums">{submission.windowQty}</td>
+                          <td className="border border-border px-3 py-3 tabular-nums">{submission.totalSqFt.toLocaleString('en-IN')}</td>
+                          <td className="border border-border px-3 py-3">{submission.glassType}</td>
+                           <td className="border border-border px-3 py-3"><span className={`rounded-full px-2 py-1 text-[10px] font-bold ${submission.priority === 'urgent' ? 'bg-rose-50 text-rose-700' : 'bg-muted text-muted-foreground'}`}>{submission.priority === 'urgent' ? 'Urgent' : 'Normal'}</span></td>
+                          <td className="border border-border px-3 py-3">{submission.location || <span className="text-muted-foreground">—</span>}</td>
+                          <td className="border border-border px-3 py-3">
                             <span className={`inline-flex rounded-full border px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.12em] ${statusStyle(submission.status)}`} data-testid={`status-rate-submission-${submission.id}`}>{statusName(submission.status)}</span>
                             {(submission.status === 'approved' || submission.status === 'rejected') && <p className="mt-1 max-w-[130px] text-[10px] leading-4 text-muted-foreground">by {submission.decidedByName || 'approver'}</p>}
                             {submission.ratePerSqFt != null && <p className="mt-1 text-[10px] font-semibold text-emerald-800">{money(submission.ratePerSqFt)} / sq. ft.</p>}
@@ -949,7 +949,7 @@ function RateApprovalDesk({ user, activePane, onCreate }: { user: User; activePa
                             {waitingLabel(submission) && <p className={`mt-1 text-[10px] font-semibold ${submission.status === 'query_raised' ? 'text-violet-700' : 'text-amber-800'}`}>{waitingLabel(submission)}</p>}
                             {!!submission.queryHistory.length && <details className="mt-2 text-[10px]"><summary className="cursor-pointer font-semibold text-primary">Query history ({submission.queryHistory.length})</summary><div className="mt-1 space-y-1">{submission.queryHistory.map((query, index) => <div key={`${query.raisedAt}-${index}`} className="rounded border p-2"><p><b>{query.raisedByName} asked:</b> {query.question}</p>{query.response && <p className="mt-1"><b>{query.respondedByName} replied:</b> {query.response}</p>}</div>)}</div></details>}
                           </td>
-                          <td className="min-w-[260px] px-4 py-3">
+                          <td className="min-w-[260px] border border-border px-4 py-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Button size="sm" variant="outline" onClick={() => navigate(`/quotations-rates/requests/${submission.id}`)} data-testid={`button-view-rate-request-${submission.id}`}><Eye size={13} /> {rateDesk && ['awaiting_rate', 'rated'].includes(submission.status) ? 'Enter rate' : 'View'}</Button>
                               {canManageSubmission(submission) && <Button size="sm" variant="outline" onClick={() => navigate(`/quotations-rates/requests/${submission.id}?edit=1`)} data-testid={`button-edit-rate-request-${submission.id}`}><Pencil size={13} /> Edit</Button>}
@@ -1279,9 +1279,12 @@ function SentRateQuotes({ user }: { user: User }) {
   const { toast } = useToast();
   const query = useListQuotationRateSubmissions({ query: { queryKey: getListQuotationRateSubmissionsQueryKey(), refetchOnWindowFocus: true, refetchInterval: 60_000 } });
   const [drafts, setDrafts] = useState<Record<string, { status: string; lostReason: string }>>({});
+  const [editingOutcomeId, setEditingOutcomeId] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 60_000); return () => window.clearInterval(timer); }, []);
   const rows = (query.data ?? []).filter((item) => item.status === 'sent_to_client');
+  const editingOutcome = rows.find((item) => item.id === editingOutcomeId) ?? null;
+  const outcomeDraft = editingOutcome ? drafts[editingOutcome.id] ?? { status: editingOutcome.outcomeStatus ?? '', lostReason: editingOutcome.lostReason ?? '' } : null;
   const save = async (item: QuotationRateSubmission) => {
     const value = drafts[item.id] ?? { status: item.outcomeStatus ?? '', lostReason: item.lostReason ?? '' };
     if (!value.status || (value.status === 'lost' && !value.lostReason)) return;
@@ -1294,6 +1297,7 @@ function SentRateQuotes({ user }: { user: User }) {
       if (!response.ok) throw new Error(result.error || 'Outcome was not saved.');
       await queryClient.invalidateQueries({ queryKey: getListQuotationRateSubmissionsQueryKey() });
       toast({ title: 'Quotation outcome saved', description: item.id });
+      setEditingOutcomeId(null);
     } catch (error) {
       toast({ title: 'Could not save outcome', description: error instanceof Error ? error.message : 'Try again.', variant: 'destructive' });
     }
@@ -1301,30 +1305,43 @@ function SentRateQuotes({ user }: { user: User }) {
   const overdueAt = now - 5 * 24 * 60 * 60 * 1000;
   return <Card className="mt-4 border-border/80" data-testid="card-sent-rate-quotes">
     <CardHeader className="border-b border-border/70"><CardTitle className="font-display text-lg">Sent to client · outcomes</CardTitle><p className="text-xs text-muted-foreground">Rate requests move here after the final PDF is uploaded.</p></CardHeader>
-    <CardContent className="divide-y p-0">
-      {query.isLoading ? <div className="p-4 text-xs text-muted-foreground">Loading sent quotes…</div> : rows.length === 0 ? <div className="p-4 text-xs text-muted-foreground">No rate-request quotes have been sent yet.</div> : rows.map((item) => {
-        const current = drafts[item.id] ?? { status: item.outcomeStatus ?? '', lostReason: item.lostReason ?? '' };
-        const overdue = !item.outcomeStatus && Date.parse(item.sentToClientAt || item.updatedAt) <= overdueAt;
-        const canSet = user.roleId === 'master-admin' || (user.permissions?.['quotation-builder'] === 'edit' && item.submittedBy === user.id);
-        return <div id={`row-sent-quote-${item.id}`} key={item.id} className="flex flex-wrap items-center justify-between gap-3 p-4" data-testid={`row-sent-quote-${item.id}`}>
-          <div className="min-w-[180px] flex-1"><p className="font-mono text-xs font-bold text-primary">{item.id}</p><p className="mt-1 text-sm font-semibold">{item.clientName}</p><p className="text-[10px] text-muted-foreground">Sent {dateLabel(item.sentToClientAt || item.updatedAt)}</p>
-            {overdue && <p className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleAlert size={12} /> Follow up: no outcome after 5 days</p>}
-          </div>
-          {canSet && item.outcomeSource !== 'confirmation' && <div className="flex flex-wrap items-center gap-2">
-            <Select value={current.status || 'none'} onValueChange={(status) => setDrafts((old) => ({ ...old, [item.id]: { ...current, status: status === 'none' ? '' : status } }))}>
-              <SelectTrigger className="h-9 w-36" aria-label={`Outcome for ${item.id}`}><SelectValue placeholder="Set outcome" /></SelectTrigger>
+    <CardContent className="p-0">
+      {query.isLoading ? <div className="p-4 text-xs text-muted-foreground">Loading sent quotes…</div> : rows.length === 0 ? <div className="p-4 text-xs text-muted-foreground">No rate-request quotes have been sent yet.</div> : <div className="overflow-x-auto"><table className="w-full min-w-[850px] border-collapse text-left text-xs">
+        <thead className="bg-muted/70 text-[10px] uppercase tracking-[.12em] text-muted-foreground"><tr>{['Rate request ID', 'Client', 'Sent', 'Follow-up', 'Outcome', 'Actions'].map((label) => <th key={label} scope="col" className="border border-border px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
+        <tbody>{rows.map((item) => {
+          const overdue = !item.outcomeStatus && Date.parse(item.sentToClientAt || item.updatedAt) <= overdueAt;
+          const canSet = user.roleId === 'master-admin' || (user.permissions?.['quotation-builder'] === 'edit' && item.submittedBy === user.id);
+          return <tr id={`row-sent-quote-${item.id}`} key={item.id} className="odd:bg-background even:bg-muted/15 hover:bg-primary/[0.03]" data-testid={`row-sent-quote-${item.id}`}>
+            <td className="border border-border px-3 py-3"><code className="font-mono text-xs font-bold text-primary">{item.id}</code></td>
+            <td className="border border-border px-3 py-3 font-semibold">{item.clientName}</td>
+            <td className="border border-border px-3 py-3 whitespace-nowrap">{dateLabel(item.sentToClientAt || item.updatedAt)}</td>
+            <td className="border border-border px-3 py-3">{overdue ? <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800"><CircleAlert size={12} /> Follow up overdue</span> : <span className="text-muted-foreground">—</span>}</td>
+            <td className="border border-border px-3 py-3">{item.outcomeStatus ? <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.outcomeStatus === 'won' ? 'bg-emerald-50 text-emerald-800' : item.outcomeStatus === 'lost' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-800'}`}>{item.outcomeStatus === 'lost' ? `Lost · ${item.lostReason?.replace('_', ' ')}` : item.outcomeStatus === 'won' ? 'Won' : 'Negotiating'}{item.outcomeSource === 'confirmation' ? ' · confirmation' : ''}</span> : <span className="text-muted-foreground">Awaiting outcome</span>}</td>
+            <td className="border border-border px-3 py-2 text-right">{canSet && item.outcomeSource !== 'confirmation' ? <Button type="button" size="sm" variant="outline" onClick={() => setEditingOutcomeId(item.id)} data-testid={`button-edit-quotation-outcome-${item.id}`}><Pencil size={13} /> Update outcome</Button> : <span className="text-muted-foreground">—</span>}</td>
+          </tr>;
+        })}</tbody>
+      </table></div>}
+    </CardContent>
+    <Dialog open={Boolean(editingOutcome)} onOpenChange={(open) => { if (!open) setEditingOutcomeId(null); }}>
+      {editingOutcome && outcomeDraft && <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl" data-testid={`dialog-quotation-outcome-${editingOutcome.id}`}>
+        <DialogHeader><DialogTitle>Update quotation outcome</DialogTitle><DialogDescription>{editingOutcome.id} · {editingOutcome.clientName}</DialogDescription></DialogHeader>
+        <div className="grid gap-4 py-2 sm:grid-cols-2">
+          <label className="space-y-1.5 text-xs font-semibold">Outcome
+            <Select value={outcomeDraft.status || 'none'} onValueChange={(status) => setDrafts((old) => ({ ...old, [editingOutcome.id]: { ...outcomeDraft, status: status === 'none' ? '' : status } }))}>
+              <SelectTrigger aria-label={`Outcome for ${editingOutcome.id}`} data-testid={`select-quotation-outcome-${editingOutcome.id}`}><SelectValue placeholder="Set outcome" /></SelectTrigger>
               <SelectContent><SelectItem value="none">Set outcome</SelectItem><SelectItem value="negotiating">Negotiating</SelectItem><SelectItem value="won">Won</SelectItem><SelectItem value="lost">Lost</SelectItem></SelectContent>
             </Select>
-            {current.status === 'lost' && <Select value={current.lostReason || 'none'} onValueChange={(lostReason) => setDrafts((old) => ({ ...old, [item.id]: { ...current, lostReason: lostReason === 'none' ? '' : lostReason } }))}>
-              <SelectTrigger className="h-9 w-44" aria-label={`Lost reason for ${item.id}`}><SelectValue placeholder="Reason required" /></SelectTrigger>
+          </label>
+          {outcomeDraft.status === 'lost' && <label className="space-y-1.5 text-xs font-semibold">Reason
+            <Select value={outcomeDraft.lostReason || 'none'} onValueChange={(lostReason) => setDrafts((old) => ({ ...old, [editingOutcome.id]: { ...outcomeDraft, lostReason: lostReason === 'none' ? '' : lostReason } }))}>
+              <SelectTrigger aria-label={`Lost reason for ${editingOutcome.id}`} data-testid={`select-quotation-lost-reason-${editingOutcome.id}`}><SelectValue placeholder="Reason required" /></SelectTrigger>
               <SelectContent><SelectItem value="none">Choose reason</SelectItem><SelectItem value="price">Price</SelectItem><SelectItem value="competitor">Competitor</SelectItem><SelectItem value="delayed">Delayed</SelectItem><SelectItem value="project_cancelled">Project cancelled</SelectItem></SelectContent>
-            </Select>}
-            <Button size="sm" disabled={!current.status || (current.status === 'lost' && !current.lostReason)} onClick={() => void save(item)}>Save</Button>
-          </div>}
-          {item.outcomeStatus && <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.outcomeStatus === 'won' ? 'bg-emerald-50 text-emerald-800' : item.outcomeStatus === 'lost' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-800'}`}>{item.outcomeStatus === 'lost' ? `Lost · ${item.lostReason?.replace('_', ' ')}` : item.outcomeStatus === 'won' ? 'Won' : 'Negotiating'}{item.outcomeSource === 'confirmation' ? ' · confirmation' : ''}</span>}
-        </div>;
-      })}
-    </CardContent>
+            </Select>
+          </label>}
+        </div>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setEditingOutcomeId(null)}>Cancel</Button><Button type="button" disabled={!outcomeDraft.status || (outcomeDraft.status === 'lost' && !outcomeDraft.lostReason)} onClick={() => void save(editingOutcome)} data-testid={`button-save-quotation-outcome-${editingOutcome.id}`}>Save outcome</Button></DialogFooter>
+      </DialogContent>}
+    </Dialog>
   </Card>;
 }
 
@@ -1568,28 +1585,29 @@ export default function QuotationBuilderPage({ user }: { user: User }) {
                     ? <div className="p-5"><StatePanel kind="error" onRetry={() => void quotationQuery.refetch()} /></div>
                     : visibleQuotes.length === 0
                       ? <div className="p-6"><StatePanel kind="empty" /></div>
-                      : <div className="divide-y divide-border/70">
-                        {visibleQuotes.map((quote) => (
-                          <article key={quote.id} className={`flex flex-wrap items-center justify-between gap-3 p-4 ${selectedQuoteId === quote.id ? 'bg-secondary/40' : ''}`} data-testid={`row-quotation-${quote.id}`}>
-                            <button type="button" onClick={() => setSelectedQuoteId(quote.id)} className="min-w-0 flex-1 text-left" data-testid={`button-open-quotation-${quote.id}`}>
-                              <span className="font-mono text-xs font-bold text-primary">{quote.quoteNo}</span>
-                              <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[9px] font-bold uppercase text-muted-foreground">{quote.status.replace('_', ' ')}</span>
-                              <p className="mt-1 truncate text-sm font-semibold">{quote.customerName || 'Unnamed customer'}</p>
-                              <p className="mt-1 truncate text-[11px] text-muted-foreground">{quote.projectName || 'No project name'} · {dateLabel(quote.quotationDate)}</p>
-                              {quote.uploadedDocument && <a href={quote.uploadedDocument.downloadUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="mt-1 inline-block text-[11px] font-semibold text-primary hover:underline">{quote.uploadedDocument.filename} · Open PDF</a>}
-                            </button>
-                            <div className="flex items-center gap-3">
-                              <span className="text-right font-display text-sm font-bold">{money(quote.totals.grandTotal)}<span className="mt-1 block font-sans text-[10px] font-normal text-muted-foreground">{quote.totals.componentCount} windows</span></span>
-                              <Button type="button" size="sm" variant="outline" onClick={() => setSelectedQuoteId(quote.id)} data-testid={`button-view-quotation-${quote.id}`}><Eye size={13} /> View</Button>
-                            </div>
-                          </article>
-                        ))}
-                      </div>}
+                      : <div className="overflow-x-auto" data-testid="table-quotation-records"><table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+                        <thead className="bg-muted/70 text-[10px] uppercase tracking-[.12em] text-muted-foreground"><tr>{['Quotation ID', 'Customer', 'Project', 'Date', 'Status', 'Total', 'Windows', 'Actions'].map((label) => <th key={label} scope="col" className="border border-border px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
+                        <tbody>{visibleQuotes.map((quote) => <tr key={quote.id} className="odd:bg-background even:bg-muted/15 hover:bg-primary/[0.03]" data-testid={`row-quotation-${quote.id}`}>
+                          <td className="border border-border px-3 py-3 font-mono font-bold text-primary">{quote.quoteNo}</td>
+                          <td className="border border-border px-3 py-3 font-semibold">{quote.customerName || 'Unnamed customer'}</td>
+                          <td className="border border-border px-3 py-3">{quote.projectName || 'No project name'}</td>
+                          <td className="border border-border px-3 py-3 whitespace-nowrap">{dateLabel(quote.quotationDate)}</td>
+                          <td className="border border-border px-3 py-3"><span className="rounded-full bg-muted px-2 py-1 text-[9px] font-bold uppercase text-muted-foreground">{quote.status.replace('_', ' ')}</span></td>
+                          <td className="border border-border px-3 py-3 text-right font-semibold whitespace-nowrap">{money(quote.totals.grandTotal)}</td>
+                          <td className="border border-border px-3 py-3 text-center">{quote.totals.componentCount}</td>
+                          <td className="border border-border px-3 py-2 text-right"><Button type="button" size="sm" variant="outline" onClick={() => setSelectedQuoteId(quote.id)} data-testid={`button-view-quotation-${quote.id}`}><Eye size={13} /> View</Button></td>
+                        </tr>)}</tbody>
+                      </table></div>}
               </CardContent>
             </Card>
-            {selectedQuote && <Card className="mt-4 border-border/80" data-testid="card-selected-quotation">
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 border-b border-border/70">
-                <div><p className="font-mono text-xs font-bold text-primary">{selectedQuote.quoteNo}</p><CardTitle className="mt-1 font-display text-lg">{selectedQuote.customerName}</CardTitle><p className="mt-1 text-xs text-muted-foreground">{selectedQuote.projectName || 'No project name'} · {selectedQuote.totals.componentCount} windows</p></div>
+            {selectedQuote && <Dialog open={Boolean(selectedQuoteId)} onOpenChange={(open) => { if (!open) setSelectedQuoteId(null); }}>
+              <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl" data-testid="dialog-selected-quotation">
+                <DialogHeader className="pr-8 text-left">
+                  <DialogTitle>{selectedQuote.quoteNo} · {selectedQuote.customerName || 'Quotation details'}</DialogTitle>
+                  <DialogDescription>{selectedQuote.projectName || 'No project name'} · {selectedQuote.totals.componentCount} windows</DialogDescription>
+                </DialogHeader>
+                <Card className="border-border/80" data-testid="card-selected-quotation">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-end gap-3 border-b border-border/70">
                 <div className="flex flex-wrap gap-2">
                   {canEditQuotations && selectedQuote.notes === 'Uploaded quotation document' && <>
                     <input type="file" accept="application/pdf,.pdf" className="hidden" id="upload-quotation-revision" data-testid="input-upload-quotation-revision" disabled={uploadingQuotationVersion} onChange={(event) => { void uploadQuotationVersion(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }} />
@@ -1612,7 +1630,9 @@ export default function QuotationBuilderPage({ user }: { user: User }) {
                   </div>)}
                 </div>}
               </CardContent>
-            </Card>}
+                </Card>
+              </DialogContent>
+            </Dialog>}
             <SentRateQuotes user={user} />
           </TabsContent>
 

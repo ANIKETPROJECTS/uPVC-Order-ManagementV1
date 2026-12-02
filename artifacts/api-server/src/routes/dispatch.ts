@@ -20,6 +20,7 @@ import {
   type OrderWindowDocument,
 } from "../lib/mongo";
 import { randomUUID } from "node:crypto";
+import { isWindowReadyForProduction } from "../lib/window-readiness";
 
 const router = Router();
 
@@ -97,7 +98,7 @@ function dispatchOrderResponse(order: OrderDocument, windows: OrderWindowDocumen
         lotId: window.lotId ?? null,
       widthMm: window.widthMm,
       heightMm: window.heightMm,
-      ready: window.frameStatus === "ready" && window.shutterStatus === "ready" && window.glassStatus === "received",
+      ready: isWindowReadyForProduction(window),
     })),
     dispatchPlanRevision: order.dispatchPlanRevision ?? 0,
     createdAt: order.createdAt.toISOString(),
@@ -211,7 +212,7 @@ router.patch(
       }
     }
     const notReady = windows.find((window) => !existingWindowIds.has(window._id)
-      && (window.frameStatus !== "ready" || window.shutterStatus !== "ready" || window.glassStatus !== "received"));
+      && !isWindowReadyForProduction(window));
     if (notReady) {
       res.status(409).json({ error: `Window ${notReady.windowNo} is not ready for dispatch.` });
       return;

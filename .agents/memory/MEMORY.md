@@ -3,12 +3,13 @@
 - [pnpm workspace installs](pnpm-dependency-installs.md) — the package helper targets the workspace root; use the filtered pnpm package command for app-only dependencies.
 - [Quotation profile snapshots](quotation-snapshots.md) — keep saved proposal details stable when the reusable profile catalogue changes.
 - [Quotation IDs](quotation-request-ids.md) — quotations and rate requests share annual QT IDs; preserve legacy aliases and update linked records during migration.
+- [Quotation register layout](quotation-register-layout.md) — use lined tables for quotation and outcome records; open quotation details and outcome edits in dialogs.
 - [Order IDs from quotations](order-ids-from-quotations.md) — quotations can be linked across client names; use the quote number and the order’s type without replacing its client details.
 - [Scoped workspace themes](workspace-theme-scope.md) — preserve the light sidebar palette and use opaque card surfaces; main content still follows saved appearance.
 - [Manual WhatsApp reminders](manual-whatsapp-reminders.md) — open a drafted message for an employee to send; never use Meta APIs or WhatsApp credentials.
 - [Measurement sheet labels](measurement-sheet-labels.md) — keep optional user-facing sheet names separate from original filenames, with legacy filename fallback.
 - [Measurement Sheet IDs](measurement-sheet-ids.md) — allocate global serial IDs from IST creation dates; keep raw UUIDs for links and legacy labels searchable.
-- [Measurement register layout](measurement-register-layout.md) — keep register cards compact; open record details separately and reserve file opening for document View actions.
+- [Measurement register layout](measurement-register-layout.md) — keep one lined table row per record; use a large edit dialog and dedicated detail page.
 - [Quotation request lifecycle](quotation-request-lifecycle.md) — edits and deletes are allowed in every status; edits require a fresh approval cycle.
 - [Quotation-linked confirmations](quotation-linked-confirmations.md) — associate new confirmations with the linked request; keep historical order-only files unassigned.
 - [Orval parameter collisions](orval-parameter-collisions.md) — adding query fields can duplicate generated `*Params` exports; separate preview operations avoid the collision.
@@ -28,7 +29,7 @@
 - [Order-only client edits and site addresses](order-site-addresses.md) — keep client-detail edits on the order snapshot; the shared profile and other orders stay unchanged.
 - [Map-provider cost constraint](map-provider-cost.md) — avoid billable map APIs; explain that third-party free-service availability cannot be guaranteed for life.
 - [Dispatch plan model](dispatch-plan-model.md) — keep lot-level dispatches embedded in the order and aggregate status for downstream delivery flows.
-- [Order detail window tracking](order-detail-window-tracking.md) — persist room, glass/mesh type, and separate shutter quantities per window; keep missing counts distinct from zero.
+- [Order detail window tracking](order-detail-window-tracking.md) — treat unmentioned glass/mesh shutter counts as N/A, not pending, while preserving per-piece tracking for counted shutters.
 - [QR sticker printing](qr-sticker-printing.md) — print sharp vector QR labels in cuttable A4 grids while preserving each label’s configured physical size.
 - [Project vs. retail order scope](project-retail-order-scope.md) — project-only lot features must not alter retail order screens or behavior.
 - [Confirmation billing overpayments](confirmation-billing-overpayments.md) — extracted final billing may lower order value below receipts; show the positive overpaid difference without altering the payment ledger.

@@ -1,16 +1,11 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { Fragment, type FormEvent, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
   ClipboardList,
-  Download,
   Eye,
   FilePlus2,
   FileSpreadsheet,
-  FileText,
-  LayoutGrid,
-  List,
-  MapPin,
   Pencil,
   Plus,
   RefreshCw,
@@ -21,31 +16,27 @@ import {
   X,
 } from 'lucide-react';
 import {
-  getDownloadMeasurementVersionUrl,
   getListMeasurementRecordsQueryKey,
   getListOrdersQueryKey,
   getListQuotationRateSubmissionsQueryKey,
   useCreateMeasurementRecord,
   useDeleteMeasurementRecord,
-  useDeleteMeasurementVersion,
   useListMeasurementRecords,
   useListOrders,
   useUpdateMeasurementRecord,
-  useUpdateMeasurementVersion,
   uploadMeasurementVersion,
 } from '@workspace/api-client-react';
-import { getPreviewMeasurementVersionUrl } from '@workspace/api-client-react';
-import type { MeasurementRecord, MeasurementVersion, Order, User } from '@workspace/api-client-react';
+import type { MeasurementRecord, Order, User } from '@workspace/api-client-react';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { measurementSheetIdLabel, QuotationRequestLookup } from '@/components/link-record-lookups';
 import {
   MeasurementReferenceManager,
-  MeasurementVersionMetadataFields,
   useMeasurementReferenceOptions,
 } from '@/components/measurement-version-metadata';
 import { useLocation } from 'wouter';
@@ -59,16 +50,14 @@ type MeasurementEdit = {
   linkQuotationSubmissionId: string | null;
   quotationLabel: string;
 };
-type MeasurementSheetDraft = { id: number; file: File; name: string; replacesVersionNumber?: number };
+type MeasurementSheetDraft = { id: number; file: File; name: string };
 let nextMeasurementSheetDraftId = 0;
-const measurementSheetDraft = (file: File, name = '', replacesVersionNumber?: number): MeasurementSheetDraft => ({
+const measurementSheetDraft = (file: File, name = ''): MeasurementSheetDraft => ({
   id: ++nextMeasurementSheetDraftId,
   file,
   name,
-  replacesVersionNumber,
 });
 const acceptedExtensions = ['pdf', 'xlsx', 'csv'];
-const dateLabel = (value: string) => new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 const lastUpdatedLabel = (value: string) => new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
   month: 'short',
@@ -80,7 +69,6 @@ const lastUpdatedLabel = (value: string) => new Intl.DateTimeFormat('en-GB', {
 }).format(new Date(value));
 const sizeLabel = (size: number) => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / 1024 / 1024).toFixed(2)} MiB`;
 const extensionOf = (filename: string) => filename.split('.').pop()?.toLowerCase() || '';
-type MeasurementLayout = 'list' | 'grid';
 type MeasurementSort = 'recent' | 'oldest' | 'client';
 type MeasurementFileFilter = 'all' | 'none' | 'pdf' | 'xlsx' | 'csv';
 type MeasurementOrderFilter = 'all' | 'assigned' | 'unassigned';
@@ -104,8 +92,6 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
   const create = useCreateMeasurementRecord();
   const update = useUpdateMeasurementRecord();
   const deleteRecord = useDeleteMeasurementRecord();
-  const updateVersion = useUpdateMeasurementVersion();
-  const deleteVersion = useDeleteMeasurementVersion();
   const upload = useMutation({
     mutationFn: ({ recordId, file, name }: { recordId: string; file: File; name: string }) =>
       uploadMeasurementVersion(recordId, encodeURIComponent(file.name), file, {
@@ -119,13 +105,11 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
   const [versionFiles, setVersionFiles] = useState<Record<string, MeasurementSheetDraft[]>>({});
   const [uploadingBatch, setUploadingBatch] = useState(false);
   const [edits, setEdits] = useState<Record<string, MeasurementEdit>>({});
-  const [versionNameDrafts, setVersionNameDrafts] = useState<Record<string, string>>({});
   const [recordSearch, setRecordSearch] = useState('');
   const [fileFilter, setFileFilter] = useState<MeasurementFileFilter>('all');
   const [orderFilter, setOrderFilter] = useState<MeasurementOrderFilter>('all');
   const [quotationFilter, setQuotationFilter] = useState<MeasurementQuotationFilter>('all');
   const [sortBy, setSortBy] = useState<MeasurementSort>('recent');
-  const [layout, setLayout] = useState<MeasurementLayout>('list');
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
   const records = recordsQuery.data || [];
   const orders = ordersQuery.data || [];
@@ -178,12 +162,8 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
     const additions = files.filter(validateFile).map((file) => measurementSheetDraft(file));
     if (additions.length) setInitialFiles((current) => [...current, ...additions]);
   };
-  const addVersionFiles = (recordId: string, files: File[], replacing?: MeasurementVersion) => {
-    const additions = files.filter(validateFile).map((file) => measurementSheetDraft(
-      file,
-      replacing?.name || '',
-      replacing?.versionNumber,
-    ));
+  const addVersionFiles = (recordId: string, files: File[]) => {
+    const additions = files.filter(validateFile).map((file) => measurementSheetDraft(file));
     if (additions.length) {
       setVersionFiles((current) => ({
         ...current,
@@ -307,34 +287,12 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
       return { ...current, [record.id]: next };
     });
   };
-  const saveVersionName = (record: MeasurementRecord, version: MeasurementVersion) => {
-    const draft = versionNameDrafts[version.id] ?? version.name ?? '';
-    updateVersion.mutate({
-      recordId: record.id,
-      versionId: version.id,
-      data: { name: draft.trim() || null },
-    }, {
-      onSuccess: () => {
-        invalidateRecords();
-        setVersionNameDrafts((current) => {
-          const next = { ...current };
-          delete next[version.id];
-          return next;
-        });
-        toast({ title: 'Sheet name updated', description: 'The original filename is still retained for downloads.' });
-      },
-      onError: () => toast({ title: 'Could not update sheet name', description: 'The saved file name was not changed.', variant: 'destructive' }),
-    });
-  };
-  const removeVersion = (record: MeasurementRecord, version: MeasurementVersion) => {
-    const label = version.name || version.filename;
-    if (!window.confirm(`Delete "${label}" from ${record.clientName}? This permanently removes the file and its version entry.`)) return;
-    deleteVersion.mutate({ recordId: record.id, versionId: version.id }, {
-      onSuccess: () => {
-        invalidateRecords();
-        toast({ title: 'Measurement file deleted', description: `${label} was removed from the retained history.` });
-      },
-      onError: () => toast({ title: 'Could not delete measurement file', description: 'The file remains in the register. Try again.', variant: 'destructive' }),
+  const closeEditor = (recordId: string) => {
+    setEditingRecordId(null);
+    setEdits((current) => {
+      const next = { ...current };
+      delete next[recordId];
+      return next;
     });
   };
   const removeRecord = (record: MeasurementRecord) => {
@@ -473,143 +431,88 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
                           <SelectItem value="client">Client A–Z</SelectItem>
                         </SelectContent>
                       </Select>
-                      <div className="flex items-center gap-2 xl:justify-end">
-                        <span className="mr-1 text-[10px] text-muted-foreground">{visibleRecords.length} of {records.length}</span>
-                        <div className="flex rounded-lg border border-border bg-card p-0.5" role="group" aria-label="Measurement record layout">
-                          <Button type="button" size="sm" variant={layout === 'list' ? 'secondary' : 'ghost'} aria-pressed={layout === 'list'} aria-label="List view" onClick={() => setLayout('list')} data-testid="button-measurement-list-view"><List size={15} /></Button>
-                          <Button type="button" size="sm" variant={layout === 'grid' ? 'secondary' : 'ghost'} aria-pressed={layout === 'grid'} aria-label="Grid view" onClick={() => setLayout('grid')} data-testid="button-measurement-grid-view"><LayoutGrid size={15} /></Button>
-                        </div>
-                      </div>
+                      <div className="flex items-center justify-end text-[10px] text-muted-foreground">{visibleRecords.length} of {records.length} records</div>
                     </div>
                     {visibleRecords.length === 0 ? <div className="grid min-h-48 place-items-center p-8 text-center" data-testid="state-measurement-filter-empty">
                       <div><Search size={20} className="mx-auto text-muted-foreground" /><p className="mt-3 font-semibold">No matching measurement sheets</p><p className="mt-1 text-xs text-muted-foreground">Try another search or change the filters.</p></div>
-                    </div> : <div className={layout === 'grid' ? 'grid gap-4 p-4 sm:grid-cols-2' : 'divide-y divide-border/70'}>
-                    {visibleRecords.map((record) => {
-                      const edit = currentEdit(record);
-                      const pendingSheets = versionFiles[record.id] || [];
-                      const isEditing = editingRecordId === record.id;
-                      const visibleVersions = record.versions.filter((version) =>
-                        fileFilter === 'all' || fileFilter === 'none' || extensionOf(version.filename) === fileFilter);
-                      return <article key={record.id} className={`space-y-3 ${layout === 'grid' ? 'rounded-xl border border-border/70 bg-card p-3' : 'px-3 py-3 sm:px-4'}`} data-testid={`row-measurement-record-${record.id}`}>
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
-                            <p className="text-[9px] font-bold uppercase tracking-[.12em] text-muted-foreground">Measurement Sheet ID</p>
-                            <code className="block break-all font-mono text-xs font-semibold text-primary" title={record.sheetId} data-testid={`text-measurement-sheet-id-${record.id}`}>{measurementSheetIdLabel(record.id, record.sheetId)}</code>
-                            {record.quotationRequestId && <p className="text-[10px] text-muted-foreground">Rate request <code className="font-mono font-semibold text-foreground" data-testid={`text-measurement-quotation-id-${record.id}`}>{record.quotationRequestId}</code></p>}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            {!isEditing && <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/measurements/${record.id}`)} data-testid={`button-view-measurement-record-${record.id}`}><Eye size={14} /> View</Button>}
-                            {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => {
-                              if (isEditing) {
-                                setEditingRecordId(null);
-                                setEdits((current) => {
-                                  const next = { ...current };
-                                  delete next[record.id];
-                                  return next;
-                                });
-                              } else {
-                                setEditingRecordId(record.id);
-                              }
-                            }} data-testid={`button-edit-measurement-record-${record.id}`}><Pencil size={14} /> {isEditing ? 'Cancel edit' : 'Edit'}</Button>}
-                            {canEdit && <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" disabled={deleteRecord.isPending} onClick={() => removeRecord(record)} data-testid={`button-delete-measurement-record-${record.id}`}><Trash2 size={14} /> Delete</Button>}
-                          </div>
-                        </div>
-                          {isEditing ? <div id={`measurement-details-${record.id}`} className="space-y-4">
-                        <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(210px,1fr)_auto] xl:items-end">
-                          {isEditing ? <>
-                            <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Client name<Input value={edit.clientName} onChange={(event) => setEdit(record, 'clientName', event.target.value)} maxLength={160} data-testid={`input-measurement-client-${record.id}`} /></label>
-                            <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Location<Input value={edit.location} onChange={(event) => setEdit(record, 'location', event.target.value)} maxLength={160} placeholder="No location" data-testid={`input-measurement-location-${record.id}`} /></label>
-                            <label className="space-y-1.5 text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Assigned order<OrderSelect value={edit.orderRecordId} onChange={(value) => setEdit(record, 'orderRecordId', value)} testId={`select-measurement-record-order-${record.id}`} /></label>
-                            <Button type="button" variant="outline" size="sm" onClick={() => saveRecord(record)} disabled={update.isPending} data-testid={`button-save-measurement-record-${record.id}`}><Save size={14} /> Save</Button>
-                          </> : <>
-                            <div><p className="text-[9px] font-bold uppercase tracking-[.12em] text-muted-foreground">Client name</p><p className="mt-1 text-sm font-semibold">{record.clientName}</p></div>
-                            <div><p className="text-[9px] font-bold uppercase tracking-[.12em] text-muted-foreground">Location</p><p className="mt-1 text-sm">{record.location || 'No location'}</p></div>
-                            <div><p className="text-[9px] font-bold uppercase tracking-[.12em] text-muted-foreground">Assigned order</p><p className="mt-1 text-sm">{record.orderId || 'No order assigned'}</p></div>
-                          </>}
-                        </div>
-                        {canEdit && isEditing && <div className="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-3" data-testid={`link-quotation-from-measurement-${record.id}`}>
-                          <label className="flex items-center gap-2 text-xs font-semibold">
-                            <input
-                              type="checkbox"
-                              checked={edit.linkQuotation}
-                              onChange={(event) => setEdit(record, 'linkQuotation', event.target.checked)}
-                              className="h-4 w-4 accent-primary"
-                              data-testid={`checkbox-link-quotation-${record.id}`}
-                            />
-                            Link directly to a rate request ID
-                          </label>
-                          {edit.linkQuotation && <QuotationRequestLookup
-                            selectedId={edit.linkQuotationSubmissionId}
-                            selectedLabel={edit.quotationLabel}
-                            currentMeasurementRecordId={record.id}
-                            onSelect={(item) => setEdits((current) => ({
-                              ...current,
-                              [record.id]: {
-                                ...currentEdit(record),
-                                linkQuotation: true,
-                                linkQuotationSubmissionId: item.id,
-                                quotationLabel: `${item.id} · ${item.clientName}`,
-                              },
-                            }))}
-                          />}
-                        </div>}
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/70 bg-muted/20 px-3 py-2.5">
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground"><span className="inline-flex items-center gap-1.5 font-semibold text-foreground"><FileText size={14} className="text-primary" /> {visibleVersions.length} {visibleVersions.length === 1 ? 'version' : 'versions'}{fileFilter !== 'all' && fileFilter !== 'none' ? ' shown' : ''}</span><span className="inline-flex items-center gap-1.5"><MapPin size={13} /> {record.location || 'Location not specified'}</span><span>Last updated {lastUpdatedLabel(record.updatedAt)}</span></div>
-                          {canEdit && <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold transition-colors hover:bg-muted ${uploadingBatch ? 'pointer-events-none opacity-50' : ''}`} data-testid={`label-add-measurement-version-${record.id}`}><Upload size={14} /> Add sheets
-                            <input type="file" multiple className="sr-only" disabled={uploadingBatch} accept=".pdf,.xlsx,.csv,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-testid={`input-add-measurement-version-${record.id}`} onChange={(event) => {
-                              addVersionFiles(record.id, Array.from(event.currentTarget.files || []));
-                              event.currentTarget.value = '';
-                            }} />
-                          </label>}
-                        </div>
-                        {canEdit && pendingSheets.length > 0 && <div className="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-3" data-testid={`list-pending-measurement-sheets-${record.id}`}>
-                          <div className="space-y-2">
-                            {pendingSheets.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] sm:items-center" data-testid={`row-pending-measurement-sheet-${draft.id}`}>
-                              <div className="min-w-0"><p className="truncate text-xs font-semibold">{draft.file.name}</p><p className="text-[10px] text-muted-foreground">{sizeLabel(draft.file.size)}{draft.replacesVersionNumber ? ` · replaces version ${draft.replacesVersionNumber}; older file stays in history` : ''}</p></div>
-                              <Input value={draft.name} onChange={(event) => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).map((item) => item.id === draft.id ? { ...item, name: event.target.value } : item) }))} maxLength={160} disabled={uploadingBatch} placeholder="Sheet name (optional)" aria-label={`Optional name for ${draft.file.name}`} data-testid={`input-measurement-sheet-name-${draft.id}`} />
-                              <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${draft.file.name}`} disabled={uploadingBatch} onClick={() => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).filter((item) => item.id !== draft.id) }))} data-testid={`button-remove-measurement-sheet-${draft.id}`}><X size={15} /></Button>
-                            </div>)}
-                          </div>
-                          <div className="flex justify-end"><Button type="button" size="sm" disabled={uploadingBatch || upload.isPending} onClick={async () => {
-                            const failed = await uploadSheets(record.id, pendingSheets);
-                            setVersionFiles((current) => ({ ...current, [record.id]: failed }));
-                          }} data-testid={`button-upload-measurement-sheets-${record.id}`}><Upload size={14} /> {uploadingBatch ? 'Uploading…' : `Upload ${pendingSheets.length} ${pendingSheets.length === 1 ? 'sheet' : 'sheets'}`}</Button></div>
-                        </div>}
-                        {visibleVersions.length > 0 ? <ol className="space-y-2" aria-label={`Version history for ${record.clientName}`} data-testid={`list-measurement-versions-${record.id}`}>
-                          {visibleVersions.slice().sort((a, b) => b.versionNumber - a.versionNumber).map((version) => <li key={version.id} className="rounded-lg border border-border/60 bg-card px-3 py-3" data-testid={`row-measurement-version-${version.id}`}>
-                            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-                              <div className="flex min-w-0 items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-secondary text-primary"><FileSpreadsheet size={15} /></span><div className="min-w-0"><p className="truncate text-xs font-semibold">{version.name || version.filename}</p>{version.name && <p className="mt-0.5 truncate text-[10px] text-muted-foreground">File: {version.filename}</p>}<p className="mt-0.5 text-[10px] text-muted-foreground">Version {version.versionNumber} · {sizeLabel(version.sizeBytes)} · {dateLabel(version.uploadedAt)} · {version.uploadedByName}</p></div></div>
-                              <div className="flex flex-wrap items-end gap-2">
-                                {canEdit && <div className="flex items-end gap-1.5">
-                                  <label className="space-y-1 text-[9px] font-semibold text-muted-foreground"><span className="sr-only">Sheet name for version {version.versionNumber}</span><Input className="h-8 w-40 text-xs" value={versionNameDrafts[version.id] ?? version.name ?? ''} onChange={(event) => setVersionNameDrafts((current) => ({ ...current, [version.id]: event.target.value }))} maxLength={160} aria-label={`Sheet name for version ${version.versionNumber}`} data-testid={`input-edit-measurement-version-name-${version.id}`} /></label>
-                                  <Button type="button" variant="outline" size="sm" aria-label={`Save name for version ${version.versionNumber}`} title="Save sheet name" disabled={updateVersion.isPending} onClick={() => saveVersionName(record, version)} data-testid={`button-save-measurement-version-name-${version.id}`}><Save size={13} /></Button>
-                                </div>}
-                                <a href={getPreviewMeasurementVersionUrl(record.id, version.id)} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-semibold text-foreground hover:bg-muted" data-testid={`link-preview-measurement-version-${version.id}`}><Eye size={14} /> View</a>
-                                <a href={getDownloadMeasurementVersionUrl(record.id, version.id)} download={version.filename} className="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-semibold text-primary hover:bg-primary/5" data-testid={`link-download-measurement-version-${version.id}`}><Download size={14} /> Download</a>
-                                {canEdit && <label className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-semibold hover:bg-muted ${uploadingBatch ? 'pointer-events-none opacity-50' : ''}`} data-testid={`label-replace-measurement-version-${version.id}`}><Upload size={13} /> Replace
-                                  <input type="file" className="sr-only" disabled={uploadingBatch} accept=".pdf,.xlsx,.csv,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-label={`Replace version ${version.versionNumber} with a new file`} data-testid={`input-replace-measurement-version-${version.id}`} onChange={(event) => {
-                                    const file = event.currentTarget.files?.[0];
-                                    if (file) addVersionFiles(record.id, [file], version);
-                                    event.currentTarget.value = '';
-                                  }} />
-                                </label>}
-                                {canEdit && <Button type="button" variant="ghost" size="icon" aria-label={`Delete version ${version.versionNumber}`} title="Delete file" disabled={deleteVersion.isPending || uploadingBatch} onClick={() => removeVersion(record, version)} data-testid={`button-delete-measurement-version-${version.id}`}><Trash2 size={14} /></Button>}
-                              </div>
-                            </div>
-                            <div className="mt-3 border-t border-border/70 pt-3">
-                              <MeasurementVersionMetadataFields recordId={record.id} version={version} canEdit={canEdit} references={references} referencesLoading={referencesQuery.isLoading} referencesError={referencesQuery.isError} />
-                            </div>
-                          </li>)}
-                        </ol> : <div className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground" data-testid={`state-measurement-versions-empty-${record.id}`}>No sheet uploaded yet. Add the first version when it is ready.</div>}
-                        </div> : <div id={`measurement-details-${record.id}`} className={`grid gap-2 border-t border-border/50 pt-3 ${layout === 'grid' ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-5'}`} data-testid={`summary-measurement-record-${record.id}`}>
-                          <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-muted-foreground">Client</p><p className="truncate text-xs font-semibold">{record.clientName}</p></div>
-                          <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-muted-foreground">Location</p><p className="truncate text-xs">{record.location || 'No location'}</p></div>
-                          <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-muted-foreground">Assigned order</p><p className="truncate text-xs">{record.orderId || 'No order assigned'}</p></div>
-                          <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-muted-foreground">Sheet versions</p><p className="truncate text-xs">{record.versions.length}</p></div>
-                          <div className="min-w-0"><p className="text-[9px] font-bold uppercase tracking-[.1em] text-muted-foreground">Last updated</p><p className="text-xs">{lastUpdatedLabel(record.updatedAt)}</p></div>
-                        </div>}
-                      </article>;
-                    })}
+                    </div> : <div className="overflow-x-auto" data-testid="table-measurement-records">
+                      <table className="w-full min-w-[1050px] border-collapse text-left text-xs">
+                        <thead className="sticky top-0 bg-muted/70 text-[10px] uppercase tracking-[.12em] text-muted-foreground">
+                          <tr>
+                            {['Measurement sheet ID', 'Client', 'Location', 'Assigned order', 'Rate request', 'Versions', 'Last updated', 'Actions'].map((label) => <th key={label} scope="col" className="border border-border px-3 py-3 font-semibold">{label}</th>)}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {visibleRecords.map((record) => {
+                            const edit = currentEdit(record);
+                            const pendingSheets = versionFiles[record.id] || [];
+                            const isEditing = editingRecordId === record.id;
+                            return <Fragment key={record.id}>
+                              <tr className="odd:bg-background even:bg-muted/15 hover:bg-primary/[0.03]" data-testid={`row-measurement-record-${record.id}`}>
+                                <td className="border border-border px-3 py-3"><code className="font-mono font-semibold text-primary" title={record.sheetId} data-testid={`text-measurement-sheet-id-${record.id}`}>{measurementSheetIdLabel(record.id, record.sheetId)}</code></td>
+                                <td className="border border-border px-3 py-3 font-semibold">{record.clientName}</td>
+                                <td className="border border-border px-3 py-3">{record.location || 'No location'}</td>
+                                <td className="border border-border px-3 py-3">{record.orderId || 'No order assigned'}</td>
+                                <td className="border border-border px-3 py-3">{record.quotationRequestId ? <code className="font-mono font-semibold" data-testid={`text-measurement-quotation-id-${record.id}`}>{record.quotationRequestId}</code> : <span className="text-muted-foreground">Not linked</span>}</td>
+                                <td className="border border-border px-3 py-3 text-center">{record.versions.length}</td>
+                                <td className="border border-border px-3 py-3 whitespace-nowrap">{lastUpdatedLabel(record.updatedAt)}</td>
+                                <td className="border border-border px-3 py-2"><div className="flex items-center justify-end gap-1.5">
+                                  <Button type="button" variant="outline" size="sm" onClick={() => navigate(`/measurements/${record.id}`)} data-testid={`button-view-measurement-record-${record.id}`}><Eye size={14} /> View</Button>
+                                  {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setEditingRecordId(record.id)} data-testid={`button-edit-measurement-record-${record.id}`}><Pencil size={14} /> Edit</Button>}
+                                  {canEdit && <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" disabled={deleteRecord.isPending} onClick={() => removeRecord(record)} data-testid={`button-delete-measurement-record-${record.id}`}><Trash2 size={14} /> Delete</Button>}
+                                </div></td>
+                              </tr>
+                              <Dialog open={isEditing} onOpenChange={(open) => { if (!open) closeEditor(record.id); }}>
+                                <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-5xl" data-testid={`dialog-edit-measurement-record-${record.id}`}>
+                                  <DialogHeader className="border-b border-border pb-4 pr-8 text-left">
+                                    <p className="text-[10px] font-bold uppercase tracking-[.16em] text-primary">Measurement record</p>
+                                    <DialogTitle>Edit {measurementSheetIdLabel(record.id, record.sheetId)}</DialogTitle>
+                                    <DialogDescription>Update the client details and manage sheet uploads. Existing versions remain available in the record history.</DialogDescription>
+                                  </DialogHeader>
+                                  <div className="space-y-5 py-1">
+                                    <div className="grid gap-4 md:grid-cols-2">
+                                      <label className="space-y-1.5 text-xs font-semibold">Client name<Input value={edit.clientName} onChange={(event) => setEdit(record, 'clientName', event.target.value)} maxLength={160} data-testid={`input-measurement-client-${record.id}`} /></label>
+                                      <label className="space-y-1.5 text-xs font-semibold">Location<Input value={edit.location} onChange={(event) => setEdit(record, 'location', event.target.value)} maxLength={160} placeholder="No location" data-testid={`input-measurement-location-${record.id}`} /></label>
+                                      <label className="space-y-1.5 text-xs font-semibold md:col-span-2">Assigned order<OrderSelect value={edit.orderRecordId} onChange={(value) => setEdit(record, 'orderRecordId', value)} testId={`select-measurement-record-order-${record.id}`} /></label>
+                                    </div>
+                                    <section className="space-y-3 rounded-xl border border-border p-4" data-testid={`link-quotation-from-measurement-${record.id}`}>
+                                      <label className="flex items-center gap-2 text-xs font-semibold">
+                                        <input type="checkbox" checked={edit.linkQuotation} onChange={(event) => setEdit(record, 'linkQuotation', event.target.checked)} className="h-4 w-4 accent-primary" data-testid={`checkbox-link-quotation-${record.id}`} />
+                                        Link directly to a rate request ID
+                                      </label>
+                                      {edit.linkQuotation && <QuotationRequestLookup selectedId={edit.linkQuotationSubmissionId} selectedLabel={edit.quotationLabel} currentMeasurementRecordId={record.id} onSelect={(item) => setEdits((current) => ({ ...current, [record.id]: { ...currentEdit(record), linkQuotation: true, linkQuotationSubmissionId: item.id, quotationLabel: `${item.id} · ${item.clientName}` } }))} />}
+                                    </section>
+                                    <section className="space-y-3 rounded-xl border border-border p-4">
+                                      <div className="flex flex-wrap items-center justify-between gap-3">
+                                        <div><h3 className="text-sm font-semibold">Sheet versions</h3><p className="text-xs text-muted-foreground">{record.versions.length} retained {record.versions.length === 1 ? 'version' : 'versions'} · previous files remain available.</p></div>
+                                        {canEdit && <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold hover:bg-muted ${uploadingBatch ? 'pointer-events-none opacity-50' : ''}`} data-testid={`label-add-measurement-version-${record.id}`}><Upload size={14} /> Add sheets
+                                          <input type="file" multiple className="sr-only" disabled={uploadingBatch} accept=".pdf,.xlsx,.csv,application/pdf,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" data-testid={`input-add-measurement-version-${record.id}`} onChange={(event) => { addVersionFiles(record.id, Array.from(event.currentTarget.files || [])); event.currentTarget.value = ''; }} />
+                                        </label>}
+                                      </div>
+                                      {record.versions.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border" aria-label={`Retained versions for ${record.clientName}`}>
+                                        {record.versions.slice().sort((a, b) => b.versionNumber - a.versionNumber).map((version) => <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs" data-testid={`row-measurement-version-${version.id}`}><span className="min-w-0"><span className="block truncate font-semibold">{version.name || version.filename}</span><span className="text-muted-foreground">Version {version.versionNumber} · {sizeLabel(version.sizeBytes)} · {lastUpdatedLabel(version.uploadedAt)}</span></span><Button type="button" size="sm" variant="outline" onClick={() => navigate(`/measurements/${record.id}`)} data-testid={`button-manage-measurement-version-${version.id}`}>Manage files</Button></li>)}
+                                      </ul>}
+                                      {pendingSheets.length > 0 && <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3" data-testid={`list-pending-measurement-sheets-${record.id}`}>
+                                        <div className="space-y-2">{pendingSheets.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] sm:items-center" data-testid={`row-pending-measurement-sheet-${draft.id}`}>
+                                          <div className="min-w-0"><p className="truncate text-xs font-semibold">{draft.file.name}</p><p className="text-[10px] text-muted-foreground">{sizeLabel(draft.file.size)}</p></div>
+                                          <Input value={draft.name} onChange={(event) => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).map((item) => item.id === draft.id ? { ...item, name: event.target.value } : item) }))} maxLength={160} disabled={uploadingBatch} placeholder="Sheet name (optional)" aria-label={`Optional name for ${draft.file.name}`} data-testid={`input-measurement-sheet-name-${draft.id}`} />
+                                          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${draft.file.name}`} disabled={uploadingBatch} onClick={() => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).filter((item) => item.id !== draft.id) }))} data-testid={`button-remove-measurement-sheet-${draft.id}`}><X size={15} /></Button>
+                                        </div>)}</div>
+                                        <div className="flex justify-end"><Button type="button" size="sm" disabled={uploadingBatch || upload.isPending} onClick={async () => { const failed = await uploadSheets(record.id, pendingSheets); setVersionFiles((current) => ({ ...current, [record.id]: failed })); }} data-testid={`button-upload-measurement-sheets-${record.id}`}><Upload size={14} /> {uploadingBatch ? 'Uploading…' : `Upload ${pendingSheets.length} ${pendingSheets.length === 1 ? 'sheet' : 'sheets'}`}</Button></div>
+                                      </div>}
+                                      {record.versions.length === 0 && pendingSheets.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No sheet uploaded yet. Add the first version when it is ready.</p>}
+                                    </section>
+                                  </div>
+                                  <DialogFooter className="border-t border-border pt-4">
+                                    <Button type="button" variant="outline" onClick={() => closeEditor(record.id)} data-testid={`button-cancel-measurement-record-${record.id}`}>Cancel</Button>
+                                    <Button type="button" onClick={() => saveRecord(record)} disabled={update.isPending} data-testid={`button-save-measurement-record-${record.id}`}><Save size={14} /> {update.isPending ? 'Saving…' : 'Save changes'}</Button>
+                                  </DialogFooter>
+                                </DialogContent>
+                              </Dialog>
+                            </Fragment>;
+                          })}
+                        </tbody>
+                      </table>
                     </div>}
                   </div>}
           </CardContent>

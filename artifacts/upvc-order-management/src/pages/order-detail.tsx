@@ -1041,7 +1041,7 @@ function WindowsPanel({ orderId, user, allowMultiple = false }: { orderId: strin
     .filter((section) => section.title === 'Workbook confirmation details') ?? [];
   const distinctMeshTypes = [...new Set(windows.map((item) => item.meshType).filter((value): value is string => Boolean(value)))];
   const universalMeshType = orderQuery.data?.meshType ?? (distinctMeshTypes.length === 1 ? distinctMeshTypes[0] : '');
-  const readyCount = windows.filter((item) => item.frameStatus === OrderWindowReadiness.ready && item.shutterStatus === OrderWindowReadiness.ready && item.glassStatus === OrderGlassStatus.received).length;
+  const readyCount = windows.filter(isWindowReadyForProduction).length;
   const openAdd = () => { setEditingWindow(null); setDialogOpen(true); };
   const refreshWindows = () => {
     void queryClient.invalidateQueries({ queryKey: getListOrderWindowsQueryKey(orderId) });
@@ -1085,7 +1085,7 @@ function WindowsPanel({ orderId, user, allowMultiple = false }: { orderId: strin
       {!query.isLoading && !query.isError && latestConfirmation?.confirmationInfo?.windows.length ? <ConfirmationScheduleImport orderId={orderId} documentRecord={latestConfirmation} windows={windows} meshType={universalMeshType} canMeasure={canMeasure} onComplete={() => { void queryClient.invalidateQueries({ queryKey: getListOrderWindowsQueryKey(orderId) }); void queryClient.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }); }} /> : null}
     {canMeasure && <WindowListImporter orderId={orderId} meshType={universalMeshType} user={user} onComplete={() => { void queryClient.invalidateQueries({ queryKey: getListOrderWindowsQueryKey(orderId) }); void queryClient.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }); void queryClient.invalidateQueries({ queryKey: getListOrderDocumentsQueryKey(orderId) }); }} />}
        {!query.isLoading && !query.isError && windows.length > 0 && <OrderQrStickerControls orderId={orderId} order={orderQuery.data} windows={windows} user={user} />}
-       {query.isLoading ? <div className="space-y-3" data-testid="state-windows-loading">{[1, 2, 3].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-muted/55" />)}</div> : query.isError ? <InlineError onRetry={() => void query.refetch()} label="Windows could not be loaded." testId="state-windows-error" /> : windows.length === 0 ? <ZeroState icon={Wrench} title="No window records yet" description={canMeasure ? 'Add the first opening to begin the manufacturing register.' : 'No window records have been persisted for this order.'} testId="state-windows-empty" /> : <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-xs"><thead><tr className="border-b border-border/70 text-[10px] uppercase tracking-[0.13em] text-muted-foreground"><th className="px-3 py-3">Window</th><th className="px-3 py-3">Dimensions</th><th className="px-3 py-3">Area</th><th className="px-3 py-3">Frame</th><th className="px-3 py-3">Shutter</th><th className="px-3 py-3">Glass</th><th className="px-3 py-3 text-right">Actions</th></tr></thead><tbody>{orderedWindows.map((item) => <tr key={item.id} className="group border-b border-border/50 last:border-0" data-testid={`row-window-${item.id}`}><td className="px-3 py-3"><p className="font-semibold" data-testid={`text-window-no-${item.id}`}>{item.windowNo}</p><p className="mt-1 text-[11px] text-muted-foreground">{item.windowType || 'Type pending'}</p>{item.pendingReason && <p className="mt-1 max-w-[180px] truncate text-[10px] text-amber-700" title={item.pendingReason}>{item.pendingReason}</p>}</td><td className="px-3 py-3 font-mono text-[11px]">{item.widthMm === null || item.heightMm === null ? 'Measurements pending' : `${item.widthMm} × ${item.heightMm} mm`}</td><td className="px-3 py-3 font-mono">{item.sqFt === null ? '—' : `${item.sqFt.toFixed(2)} sq ft`}</td><td className="px-3 py-3"><ReadinessPill value={item.frameStatus} /><PieceStatusList pieces={item.pieces.filter((piece) => piece.kind === 'frame')} /></td><td className="px-3 py-3"><ReadinessPill value={item.shutterStatus} /><PieceStatusList pieces={item.pieces.filter((piece) => piece.kind !== 'frame')} /></td><td className="px-3 py-3"><GlassPill value={item.glassStatus} /></td><td className="px-3 py-3"><div className="flex justify-end gap-1"><Button type="button" size="sm" variant="outline" onClick={() => setViewingWindow(item)} data-testid={`button-view-window-${item.id}`}><Eye size={13} /> View</Button><Button variant="ghost" size="icon" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100" disabled={!canMeasure && !hasPermission(user, 'window-readiness') && !hasPermission(user, 'glass-procurement')} onClick={() => { setEditingWindow(item); setDialogOpen(true); }} data-testid={`button-edit-window-${item.id}`}><Pencil size={14} /></Button>{canMeasure && <Button type="button" variant="ghost" size="icon" aria-label={`Delete window ${item.windowNo}`} title={`Delete window ${item.windowNo}`} className="text-destructive opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:text-destructive" disabled={deleteWindow.isPending || deleteExtractedWindows.isPending} onClick={() => removeWindow(item)} data-testid={`button-delete-window-${item.id}`}><Trash2 size={14} /></Button>}</div></td></tr>)}</tbody></table></div>}
+        {query.isLoading ? <div className="space-y-3" data-testid="state-windows-loading">{[1, 2, 3].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-muted/55" />)}</div> : query.isError ? <InlineError onRetry={() => void query.refetch()} label="Windows could not be loaded." testId="state-windows-error" /> : windows.length === 0 ? <ZeroState icon={Wrench} title="No window records yet" description={canMeasure ? 'Add the first opening to begin the manufacturing register.' : 'No window records have been persisted for this order.'} testId="state-windows-empty" /> : <div className="overflow-x-auto"><table className="w-full min-w-[800px] text-left text-xs"><thead><tr className="border-b border-border/70 text-[10px] uppercase tracking-[0.13em] text-muted-foreground"><th className="px-3 py-3">Window</th><th className="px-3 py-3">Dimensions</th><th className="px-3 py-3">Area</th><th className="px-3 py-3">Frame</th><th className="px-3 py-3">Shutter</th><th className="px-3 py-3">Glass</th><th className="px-3 py-3 text-right">Actions</th></tr></thead><tbody>{orderedWindows.map((item) => <tr key={item.id} className="group border-b border-border/50 last:border-0" data-testid={`row-window-${item.id}`}><td className="px-3 py-3"><p className="font-semibold" data-testid={`text-window-no-${item.id}`}>{item.windowNo}</p><p className="mt-1 text-[11px] text-muted-foreground">{item.windowType || 'Type pending'}</p>{item.pendingReason && <p className="mt-1 max-w-[180px] truncate text-[10px] text-amber-700" title={item.pendingReason}>{item.pendingReason}</p>}</td><td className="px-3 py-3 font-mono text-[11px]">{item.widthMm === null || item.heightMm === null ? 'Measurements pending' : `${item.widthMm} × ${item.heightMm} mm`}</td><td className="px-3 py-3 font-mono">{item.sqFt === null ? '—' : `${item.sqFt.toFixed(2)} sq ft`}</td><td className="px-3 py-3"><ReadinessPill value={item.frameStatus} /><PieceStatusList pieces={item.pieces.filter((piece) => piece.kind === 'frame')} /></td><td className="px-3 py-3"><WindowShutterStatus window={item} /></td><td className="px-3 py-3"><GlassPill value={item.glassStatus} /></td><td className="px-3 py-3"><div className="flex justify-end gap-1"><Button type="button" size="sm" variant="outline" onClick={() => setViewingWindow(item)} data-testid={`button-view-window-${item.id}`}><Eye size={13} /> View</Button><Button variant="ghost" size="icon" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100" disabled={!canMeasure && !hasPermission(user, 'window-readiness') && !hasPermission(user, 'glass-procurement')} onClick={() => { setEditingWindow(item); setDialogOpen(true); }} data-testid={`button-edit-window-${item.id}`}><Pencil size={14} /></Button>{canMeasure && <Button type="button" variant="ghost" size="icon" aria-label={`Delete window ${item.windowNo}`} title={`Delete window ${item.windowNo}`} className="text-destructive opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:text-destructive" disabled={deleteWindow.isPending || deleteExtractedWindows.isPending} onClick={() => removeWindow(item)} data-testid={`button-delete-window-${item.id}`}><Trash2 size={14} /></Button>}</div></td></tr>)}</tbody></table></div>}
     </CardContent><WindowDialog orderId={orderId} window={editingWindow} user={user} allowMultiple={allowMultiple} universalMeshType={universalMeshType} open={dialogOpen} onOpenChange={setDialogOpen} onComplete={() => { void queryClient.invalidateQueries({ queryKey: getListOrderWindowsQueryKey(orderId) }); void queryClient.invalidateQueries({ queryKey: getListOrderActivityQueryKey(orderId) }); }} /></Card>{viewingWindow && <WindowDetailsDialog window={viewingWindow} onClose={() => setViewingWindow(null)} />}</>;
 }
 
@@ -1312,8 +1312,8 @@ function WindowDetailsDialog({ window, onClose }: { window: OrderWindow; onClose
     ['Frame status', readable(window.frameStatus)],
     ['Shutter status', readable(window.shutterStatus)],
     ['Glass status', readable(window.glassStatus)],
-    ['Glass shutters', window.glassShutterCount == null ? 'Not recorded' : `${window.glassShutterReadyCount ?? 0} ready / ${window.glassShutterCount} total`],
-    ['Mesh shutters', window.meshShutterCount == null ? 'Not recorded' : `${window.meshShutterReadyCount ?? 0} ready / ${window.meshShutterCount} total`],
+    ['Glass shutters', window.glassShutterCount == null || window.glassShutterCount === 0 ? 'N/A' : `${window.glassShutterReadyCount ?? 0} ready / ${window.glassShutterCount} total`],
+    ['Mesh shutters', window.meshShutterCount == null || window.meshShutterCount === 0 ? 'N/A' : `${window.meshShutterReadyCount ?? 0} ready / ${window.meshShutterCount} total`],
     ['Pending reason', window.pendingReason || 'None'],
     ['Created', dateLabel(window.createdAt)],
     ['Last updated', dateLabel(window.updatedAt)],
@@ -1338,6 +1338,40 @@ function PieceStatusList({ pieces }: { pieces: OrderWindow['pieces'] }) {
   </div>;
 }
 
+function hasWindowShutterWork(window: OrderWindow) {
+  return (window.glassShutterCount ?? 0) > 0
+    || (window.meshShutterCount ?? 0) > 0
+    || window.pieces.some((piece) => piece.kind !== 'frame');
+}
+
+function isWindowReadyForProduction(window: OrderWindow) {
+  return window.frameStatus === OrderWindowReadiness.ready
+    && (!hasWindowShutterWork(window) || window.shutterStatus === OrderWindowReadiness.ready)
+    && window.glassStatus === OrderGlassStatus.received;
+}
+
+function WindowShutterStatus({ window }: { window: OrderWindow }) {
+  const kinds = [
+    { kind: 'glass_shutter', label: 'GS', count: window.glassShutterCount },
+    { kind: 'mesh_shutter', label: 'MS', count: window.meshShutterCount },
+  ] as const;
+  const shutterPieces = window.pieces.filter((piece) => piece.kind !== 'frame');
+  if (!hasWindowShutterWork(window)) {
+    return <span className="inline-flex rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">N/A</span>;
+  }
+  return <div>
+    <ReadinessPill value={window.shutterStatus} />
+    <div className="mt-1 flex max-w-48 flex-wrap gap-1">
+      {kinds.flatMap(({ kind, label, count }) => {
+        const pieces = shutterPieces.filter((piece) => piece.kind === kind);
+        if (pieces.length) return pieces.map((piece) => <span key={piece.id} className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${piece.status === 'ready' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{label}{piece.pieceNo} {piece.status === 'ready' ? 'Ready' : 'Pending'}</span>);
+        if ((count ?? 0) <= 0) return [<span key={kind} className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">{label} N/A</span>];
+        return [<span key={kind} className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">{label} status not recorded</span>];
+      })}
+    </div>
+  </div>;
+}
+
 function ReadinessPill({ value }: { value: string }) {
   const tone = value === OrderWindowReadiness.ready ? 'bg-emerald-100 text-emerald-800' : value === OrderWindowReadiness.in_progress ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
   return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold capitalize ${tone}`}>{readable(value)}</span>;
@@ -1354,7 +1388,7 @@ function OverviewWindowList({ windows, confirmationWindows = [], orderMeshType }
   orderMeshType?: string | null;
 }) {
   const extractedMeshByWindow = new Map(confirmationWindows.map((row) => [row.windowNo.trim().toLocaleLowerCase(), row.mesh.trim()]));
-  const progress = (ready: number | null, total: number | null, fallback: string) => total === null ? fallback : total === 0 ? 'Not applicable' : `${ready ?? 0}/${total} Ready`;
+  const progress = (ready: number | null, total: number | null) => total == null || total === 0 ? 'N/A' : `${ready ?? 0}/${total} Ready`;
   return <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm" data-testid="section-order-overview-windows">
     <header className="border-b border-border/70 px-4 py-3"><h2 className="font-display text-base font-bold">Windows</h2><p className="text-xs text-muted-foreground">All {windows.length} windows from the shared order register · dimensions are available in the Windows tab.</p></header>
     <div className="max-h-[36rem] overflow-auto"><table className="w-full min-w-[930px] text-left text-xs">
@@ -1362,8 +1396,8 @@ function OverviewWindowList({ windows, confirmationWindows = [], orderMeshType }
       <tbody>{windows.map((item) => <tr key={item.id} className="border-b border-border/50 last:border-0" data-testid={`overview-window-${item.id}`}>
         <td className="px-3 py-3 font-semibold">{item.windowNo}</td><td className="px-3 py-3">{item.windowType || 'Not recorded'}</td><td className="px-3 py-3">{item.trackCount ?? 'Not recorded'}</td><td className="px-3 py-3">{item.location || 'Not recorded'}</td>
         <td className="px-3 py-3"><ReadinessPill value={item.frameStatus} />{item.pendingReason && <p className="mt-1 w-fit rounded bg-amber-50 px-1.5 py-0.5 text-[10px] text-amber-800">{item.pendingReason}</p>}</td>
-        <td className="border-l border-border/70 px-3 py-3">{progress(item.glassShutterReadyCount ?? null,item.glassShutterCount ?? null,item.glassStatus === 'received' ? 'Ready' : item.glassStatus === 'partial' ? 'In progress' : 'Pending')}</td>
-        <td className="px-3 py-3">{progress(item.meshShutterReadyCount ?? null,item.meshShutterCount ?? null,item.shutterStatus === 'ready' ? 'Ready' : item.shutterStatus === 'in_progress' ? 'In progress' : 'Pending')}</td>
+        <td className="border-l border-border/70 px-3 py-3">{progress(item.glassShutterReadyCount ?? null,item.glassShutterCount ?? null)}</td>
+        <td className="px-3 py-3">{progress(item.meshShutterReadyCount ?? null,item.meshShutterCount ?? null)}</td>
         <td className="px-3 py-3">{extractedMeshByWindow.get(item.windowNo.trim().toLocaleLowerCase()) || item.meshType || orderMeshType || 'Not recorded'}</td>
       </tr>)}</tbody>
     </table></div>
@@ -1408,14 +1442,12 @@ function ProjectOrderProgress({ orderRecordId, windows, user }: { orderRecordId:
 }
 
 function projectWindowReady(window: OrderWindow) {
-  return window.frameStatus === OrderWindowReadiness.ready
-    && window.shutterStatus === OrderWindowReadiness.ready
-    && window.glassStatus === OrderGlassStatus.received;
+  return isWindowReadyForProduction(window);
 }
 
 function ProjectLotWindowsTable({ windows }: { windows: OrderWindow[] }) {
-  const shutterValue = (ready: number | null, total: number | null, fallback: string) =>
-    total == null ? fallback : total === 0 ? 'Not applicable' : `${ready ?? 0}/${total} Ready`;
+  const shutterValue = (ready: number | null, total: number | null) =>
+    total == null || total === 0 ? 'N/A' : `${ready ?? 0}/${total} Ready`;
   if (!windows.length) return <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">No windows have been assigned to this lot yet.</p>;
   return <div className="overflow-x-auto rounded-xl border border-border bg-card">
     <table className="w-full min-w-[760px] text-left text-xs">
@@ -1428,8 +1460,8 @@ function ProjectLotWindowsTable({ windows }: { windows: OrderWindow[] }) {
         <td className="px-3 py-3">{window.windowType || 'Not recorded'}</td>
         <td className="px-3 py-3">{window.location || 'Not recorded'}</td>
         <td className="px-3 py-3"><ReadinessPill value={window.frameStatus} />{window.pendingReason && <p className="mt-1 text-[10px] text-amber-800">{window.pendingReason}</p>}</td>
-        <td className="px-3 py-3">{shutterValue(window.glassShutterReadyCount ?? null, window.glassShutterCount ?? null, window.glassStatus === 'received' ? 'Ready' : readable(window.glassStatus))}</td>
-        <td className="px-3 py-3">{shutterValue(window.meshShutterReadyCount ?? null, window.meshShutterCount ?? null, readable(window.shutterStatus))}</td>
+        <td className="px-3 py-3">{shutterValue(window.glassShutterReadyCount ?? null, window.glassShutterCount ?? null)}</td>
+        <td className="px-3 py-3">{shutterValue(window.meshShutterReadyCount ?? null, window.meshShutterCount ?? null)}</td>
       </tr>)}</tbody>
     </table>
   </div>;

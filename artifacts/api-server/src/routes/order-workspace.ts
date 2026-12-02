@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { hasApplicableShutters, isWindowReadyForProduction } from "../lib/window-readiness";
 import { readFile } from "node:fs/promises";
 import { ObjectId, type Filter } from "mongodb";
 import { Router as ExpressRouter, type RequestHandler } from "express";
@@ -1648,7 +1649,9 @@ router.post("/orders/:id/windows/import", async (req, res): Promise<void> => {
       glassShutterCount: input.glassShutterCount ?? null, glassShutterReadyCount: input.glassShutterReadyCount ?? 0,
       meshShutterCount: input.meshShutterCount ?? null, meshShutterReadyCount: input.meshShutterReadyCount ?? 0,
       frameStatus: hasModuleEdit(actor, "window-readiness") ? input.frameStatus : "pending",
-      shutterStatus: hasModuleEdit(actor, "window-readiness") ? input.shutterStatus : "pending",
+      shutterStatus: !hasApplicableShutters(input)
+        ? "ready"
+        : hasModuleEdit(actor, "window-readiness") ? input.shutterStatus : "pending",
       glassStatus: hasModuleEdit(actor, "glass-procurement") ? input.glassStatus : "pending",
       pendingReason: hasModuleEdit(actor, "window-readiness") ? input.pendingReason ?? null : null,
       sqFt: Math.round((input.widthMm * input.heightMm / 92903.04) * 1000) / 1000,
@@ -1684,7 +1687,7 @@ router.post("/orders/:id/windows", async (req, res): Promise<void> => {
        ...Array.from({ length: frameCount }, (_, i) => ({ id: randomUUID(), kind: "frame" as const, pieceNo: i + 1, status: "pending" as const, qrPrint: { status: "pending" as const, printCount: 0, firstPrintedAt: null, lastPrintedAt: null, lastPrintedBy: null } })),
        ...Array.from({ length: b.data.glassShutterCount ?? 0 }, (_, i) => ({ id: randomUUID(), kind: "glass_shutter" as const, pieceNo: i + 1, status: "pending" as const, qrPrint: { status: "pending" as const, printCount: 0, firstPrintedAt: null, lastPrintedAt: null, lastPrintedBy: null } })),
        ...Array.from({ length: b.data.meshShutterCount ?? 0 }, (_, i) => ({ id: randomUUID(), kind: "mesh_shutter" as const, pieceNo: i + 1, status: "pending" as const, qrPrint: { status: "pending" as const, printCount: 0, firstPrintedAt: null, lastPrintedAt: null, lastPrintedBy: null } })),
-      ], location: b.data.location ?? null, glassType: b.data.glassType ?? null, meshType: order.meshType ?? null, glassShutterCount: b.data.glassShutterCount ?? null, glassShutterReadyCount: b.data.glassShutterReadyCount ?? 0, meshShutterCount: b.data.meshShutterCount ?? null, meshShutterReadyCount: b.data.meshShutterReadyCount ?? 0, frameStatus: hasModuleEdit(actor, "window-readiness") ? b.data.frameStatus : "pending", shutterStatus: hasModuleEdit(actor, "window-readiness") ? b.data.shutterStatus : "pending", glassStatus: hasModuleEdit(actor, "glass-procurement") ? b.data.glassStatus : "pending", pendingReason: hasModuleEdit(actor, "window-readiness") ? b.data.pendingReason ?? null : null, sqFt: Math.round((b.data.widthMm * b.data.heightMm / 92903.04) * 1000) / 1000, source: "manual", sourceFilename: null, createdBy: actor.id, createdAt: now, updatedBy: actor.id, updatedAt: now };
+      ], location: b.data.location ?? null, glassType: b.data.glassType ?? null, meshType: order.meshType ?? null, glassShutterCount: b.data.glassShutterCount ?? null, glassShutterReadyCount: b.data.glassShutterReadyCount ?? 0, meshShutterCount: b.data.meshShutterCount ?? null, meshShutterReadyCount: b.data.meshShutterReadyCount ?? 0, frameStatus: hasModuleEdit(actor, "window-readiness") ? b.data.frameStatus : "pending", shutterStatus: !hasApplicableShutters(b.data) ? "ready" : hasModuleEdit(actor, "window-readiness") ? b.data.shutterStatus : "pending", glassStatus: hasModuleEdit(actor, "glass-procurement") ? b.data.glassStatus : "pending", pendingReason: hasModuleEdit(actor, "window-readiness") ? b.data.pendingReason ?? null : null, sqFt: Math.round((b.data.widthMm * b.data.heightMm / 92903.04) * 1000) / 1000, source: "manual", sourceFilename: null, createdBy: actor.id, createdAt: now, updatedBy: actor.id, updatedAt: now };
   try { await getOrderWindows(await getMongoDb()).insertOne(w); } catch (e) { if ((e as any)?.code === 11000) { res.status(409).json({ error: "Window number already exists for this order." }); return; } throw e; }
    await event(p.data.id, actor, "window.created", `Added window ${w.windowNo}.`); res.status(201).json(CreateOrderWindowResponse.parse(windowResponse(w, order)));
 });
@@ -1768,7 +1771,9 @@ router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> =>
     const mesh = pieces.filter((item) => item.kind === "mesh_shutter");
     const frameStatus: OrderWindowDocument["frameStatus"] = frames.length > 0 && frames.every((item) => item.status === "ready") ? "ready" : frames.some((item) => item.status === "ready") ? "in_progress" : "pending";
     const shutterPieces = [...glass, ...mesh];
-    const shutterStatus: OrderWindowDocument["shutterStatus"] = shutterPieces.length > 0 && shutterPieces.every((item) => item.status === "ready") ? "ready" : shutterPieces.some((item) => item.status === "ready") ? "in_progress" : "pending";
+    const shutterStatus: OrderWindowDocument["shutterStatus"] = shutterPieces.length === 0
+      ? "ready"
+      : shutterPieces.every((item) => item.status === "ready") ? "ready" : shutterPieces.some((item) => item.status === "ready") ? "in_progress" : "pending";
     const glassStatus: OrderWindowDocument["glassStatus"] = glass.length > 0 && glass.every((item) => item.status === "ready") ? "received" : glass.some((item) => item.status === "ready") ? "partial" : "pending";
     const updates = { pieces, frameStatus, shutterStatus, glassStatus, glassShutterReadyCount: glass.filter((item) => item.status === "ready").length, meshShutterReadyCount: mesh.filter((item) => item.status === "ready").length, updatedAt: new Date(), updatedBy: actor.id };
     await getOrderWindows(db).updateOne({ _id: old._id }, { $set: updates });
@@ -1807,6 +1812,9 @@ router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> =>
     });
     if (reconciled.error) { res.status(409).json({ error: reconciled.error }); return; }
     updates.pieces = reconciled.pieces;
+    if (!hasApplicableShutters({ ...next, pieces: reconciled.pieces })) {
+      updates.shutterStatus = "ready";
+    }
     if (reconciled.printedRemoved) pieceCountWarning = `${reconciled.printedRemoved} removed piece(s) already had QR stickers; the physical labels still exist.`;
   }
   try { await getOrderWindows(db).updateOne({ _id: old._id }, { $set: updates }); } catch (e) { if ((e as any)?.code === 11000) { res.status(409).json({ error: "Window number already exists for this order." }); return; } throw e; }
@@ -2506,8 +2514,7 @@ router.get("/payments/overview", async (req, res): Promise<void> => {
     const windows = windowsByOrder.get(order._id) ?? [];
     const progress = progressByOrder.get(order._id)!;
     const balance = progress.balance!;
-    const productionReady = windows.length > 0 && windows.every((window) => window.frameStatus === "ready"
-      && window.shutterStatus === "ready" && window.glassStatus === "received");
+    const productionReady = windows.length > 0 && windows.every(isWindowReadyForProduction);
     return {
       orderRecordId: order._id,
       orderId: order.orderId,
@@ -2578,8 +2585,7 @@ router.post("/orders/:id/payment-reminder", async (req, res): Promise<void> => {
     orderRecordId: order._id,
     archivedAt: { $exists: false },
   }).toArray();
-  if (windows.length === 0 || windows.some((window) => window.frameStatus !== "ready"
-    || window.shutterStatus !== "ready" || window.glassStatus !== "received")) {
+  if (windows.length === 0 || windows.some((window) => !isWindowReadyForProduction(window))) {
     res.status(409).json({ error: "Every active window must have a ready frame, ready shutter, and received glass before opening a reminder." });
     return;
   }
