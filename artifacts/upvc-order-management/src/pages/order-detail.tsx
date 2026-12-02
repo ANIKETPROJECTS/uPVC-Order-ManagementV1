@@ -772,6 +772,16 @@ const windowSchema = z.object({
 });
 type WindowFormValues = z.infer<typeof windowSchema>;
 
+function hasWindowShutterWorkFromCounts(
+  glassCount: number | string | null | undefined,
+  meshCount: number | string | null | undefined,
+  pieces: OrderWindow['pieces'] = [],
+) {
+  return Number(glassCount ?? 0) > 0
+    || Number(meshCount ?? 0) > 0
+    || pieces.some((piece) => piece.kind !== 'frame');
+}
+
 type WindowDialogProps = { orderId: string; window: OrderWindow | null; user: User; open: boolean; onOpenChange: (open: boolean) => void; onComplete: () => void; defaultLotId?: string | null; allowMultiple?: boolean; universalMeshType: string };
 
 function emptyWindowValues(lotId: string | null): WindowFormValues {
@@ -828,7 +838,7 @@ function BulkWindowDialog({ orderId, user, open, onOpenChange, onComplete, defau
     meshShutterReadyCount: values.meshShutterReadyCount === '' ? null : Number(values.meshShutterReadyCount),
     lotId: values.lotId,
     frameStatus: (canReadiness ? values.frameStatus : OrderWindowReadiness.pending) as Readiness,
-    shutterStatus: (canReadiness ? values.shutterStatus : OrderWindowReadiness.pending) as Readiness,
+    shutterStatus: (canReadiness ? hasWindowShutterWorkFromCounts(values.glassShutterCount, values.meshShutterCount) ? values.shutterStatus : OrderWindowReadiness.ready : OrderWindowReadiness.pending) as Readiness,
     glassStatus: (canGlass ? values.glassStatus : OrderGlassStatus.pending) as GlassStatus,
     pendingReason: canReadiness ? values.pendingReason || null : null,
   });
@@ -922,7 +932,10 @@ function BulkWindowDialog({ orderId, user, open, onOpenChange, onComplete, defau
             {textField(row, 'meshShutterReadyCount', 'Mesh shutters ready', 'number')}
           </div>
           {(canReadiness || canGlass) && <div className="mt-4 grid gap-3 rounded-lg border border-border/70 bg-muted/20 p-3 sm:grid-cols-3">
-            {canReadiness && <>{(['frameStatus', 'shutterStatus'] as const).map((field) => <label key={field} className="space-y-1 text-xs font-medium"><span>{field === 'frameStatus' ? 'Frame status' : 'Shutter status'}</span><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={String(row.values[field])} disabled={saving} onChange={(event) => change(row.key, field, event.target.value)}>{READINESS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>)}</>}
+            {canReadiness && <label className="space-y-1 text-xs font-medium"><span>Frame status</span><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={String(row.values.frameStatus)} disabled={saving} onChange={(event) => change(row.key, 'frameStatus', event.target.value)}>{READINESS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
+            {canReadiness && (hasWindowShutterWorkFromCounts(row.values.glassShutterCount, row.values.meshShutterCount)
+              ? <label className="space-y-1 text-xs font-medium"><span>Shutter status</span><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={String(row.values.shutterStatus)} disabled={saving} onChange={(event) => change(row.key, 'shutterStatus', event.target.value)}>{READINESS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+              : <div className="space-y-1 text-xs font-medium"><span>Shutter status</span><div className="flex h-10 items-center"><span className="rounded-md bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">N/A</span></div></div>)}
             {canGlass && <label className="space-y-1 text-xs font-medium"><span>Glass status</span><select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={String(row.values.glassStatus)} disabled={saving} onChange={(event) => change(row.key, 'glassStatus', event.target.value)}>{GLASS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>}
             {canReadiness && <label className="space-y-1 text-xs font-medium sm:col-span-3"><span>Pending reason (optional)</span><textarea className="min-h-16 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" maxLength={500} value={row.values.pendingReason || ''} disabled={saving} onChange={(event) => change(row.key, 'pendingReason', event.target.value)} /></label>}
           </div>}
@@ -945,6 +958,7 @@ function SingleWindowDialog({ orderId, window, user, open, onOpenChange, onCompl
   const create = useCreateOrderWindow();
   const update = useUpdateOrderWindow();
   const form = useForm<WindowFormValues>({ resolver: zodResolver(windowSchema), defaultValues: { windowNo: '', widthMm: 0, heightMm: 0, windowType: '', location: '', glassType: '', trackCount: '', glassShutterCount: '', glassShutterReadyCount: '', meshShutterCount: '', meshShutterReadyCount: '', lotId: null, frameStatus: OrderWindowReadiness.pending, shutterStatus: OrderWindowReadiness.pending, glassStatus: OrderGlassStatus.pending, pendingReason: '' } });
+  const hasShutterWork = hasWindowShutterWorkFromCounts(form.watch('glassShutterCount'), form.watch('meshShutterCount'), window?.pieces);
   useEffect(() => {
     if (open) form.reset(window ? { windowNo: window.windowNo, widthMm: window.widthMm ?? 0, heightMm: window.heightMm ?? 0, windowType: window.windowType ?? '', location: window.location ?? '', glassType: window.glassType ?? '', trackCount: window.trackCount == null ? '' : String(window.trackCount), glassShutterCount: window.glassShutterCount == null ? '' : String(window.glassShutterCount), glassShutterReadyCount: window.glassShutterReadyCount == null ? '' : String(window.glassShutterReadyCount), meshShutterCount: window.meshShutterCount == null ? '' : String(window.meshShutterCount), meshShutterReadyCount: window.meshShutterReadyCount == null ? '' : String(window.meshShutterReadyCount), lotId: window.lotId, frameStatus: window.frameStatus, shutterStatus: window.shutterStatus, glassStatus: window.glassStatus, pendingReason: window.pendingReason || '' } : { windowNo: '', widthMm: 0, heightMm: 0, windowType: '', location: '', glassType: '', trackCount: '', glassShutterCount: '', glassShutterReadyCount: '', meshShutterCount: '', meshShutterReadyCount: '', lotId: defaultLotId, frameStatus: OrderWindowReadiness.pending, shutterStatus: OrderWindowReadiness.pending, glassStatus: OrderGlassStatus.pending, pendingReason: '' });
   }, [form, open, window, defaultLotId]);
@@ -955,16 +969,43 @@ function SingleWindowDialog({ orderId, window, user, open, onOpenChange, onCompl
         ...(canMeasure ? { windowNo: values.windowNo, widthMm: values.widthMm, heightMm: values.heightMm, windowType: values.windowType, location: values.location || null, glassType: values.glassType || null, trackCount: values.trackCount === '' ? null : Number(values.trackCount) } : {}),
         ...(canReadiness ? { glassShutterCount: values.glassShutterCount === '' ? null : Number(values.glassShutterCount), glassShutterReadyCount: values.glassShutterReadyCount === '' ? null : Number(values.glassShutterReadyCount), meshShutterCount: values.meshShutterCount === '' ? null : Number(values.meshShutterCount), meshShutterReadyCount: values.meshShutterReadyCount === '' ? null : Number(values.meshShutterReadyCount) } : {}),
         ...(canAssignLot ? { lotId: values.lotId } : {}),
-        ...(canReadiness ? { frameStatus: values.frameStatus as Readiness, shutterStatus: values.shutterStatus as Readiness, pendingReason: values.pendingReason || null } : {}),
+        ...(canReadiness ? { frameStatus: values.frameStatus as Readiness, shutterStatus: hasWindowShutterWorkFromCounts(values.glassShutterCount, values.meshShutterCount, window.pieces) ? values.shutterStatus as Readiness : OrderWindowReadiness.ready, pendingReason: values.pendingReason || null } : {}),
         ...(canGlass ? { glassStatus: values.glassStatus as GlassStatus } : {}),
       };
       update.mutate({ id: orderId, windowId: window.id, data }, options);
     } else if (canMeasure) {
-      create.mutate({ id: orderId, data: { windowNo: values.windowNo, widthMm: values.widthMm, heightMm: values.heightMm, windowType: values.windowType, location: values.location || null, glassType: values.glassType || null, meshType: universalMeshType || null, trackCount: values.trackCount === '' ? null : Number(values.trackCount), glassShutterCount: values.glassShutterCount === '' ? null : Number(values.glassShutterCount), glassShutterReadyCount: values.glassShutterReadyCount === '' ? null : Number(values.glassShutterReadyCount), meshShutterCount: values.meshShutterCount === '' ? null : Number(values.meshShutterCount), meshShutterReadyCount: values.meshShutterReadyCount === '' ? null : Number(values.meshShutterReadyCount), lotId: values.lotId, frameStatus: (canReadiness ? values.frameStatus : OrderWindowReadiness.pending) as Readiness, shutterStatus: (canReadiness ? values.shutterStatus : OrderWindowReadiness.pending) as Readiness, glassStatus: (canGlass ? values.glassStatus : OrderGlassStatus.pending) as GlassStatus, pendingReason: canReadiness ? values.pendingReason || null : null } }, options);
+      create.mutate({ id: orderId, data: { windowNo: values.windowNo, widthMm: values.widthMm, heightMm: values.heightMm, windowType: values.windowType, location: values.location || null, glassType: values.glassType || null, meshType: universalMeshType || null, trackCount: values.trackCount === '' ? null : Number(values.trackCount), glassShutterCount: values.glassShutterCount === '' ? null : Number(values.glassShutterCount), glassShutterReadyCount: values.glassShutterReadyCount === '' ? null : Number(values.glassShutterReadyCount), meshShutterCount: values.meshShutterCount === '' ? null : Number(values.meshShutterCount), meshShutterReadyCount: values.meshShutterReadyCount === '' ? null : Number(values.meshShutterReadyCount), lotId: values.lotId, frameStatus: (canReadiness ? values.frameStatus : OrderWindowReadiness.pending) as Readiness, shutterStatus: (canReadiness ? hasWindowShutterWorkFromCounts(values.glassShutterCount, values.meshShutterCount) ? values.shutterStatus : OrderWindowReadiness.ready : OrderWindowReadiness.pending) as Readiness, glassStatus: (canGlass ? values.glassStatus : OrderGlassStatus.pending) as GlassStatus, pendingReason: canReadiness ? values.pendingReason || null : null } }, options);
     }
   };
   const pending = create.isPending || update.isPending;
-  return <div className={open ? 'fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 sm:items-center' : 'hidden'} role="dialog" aria-modal="true" aria-labelledby="window-dialog-title" data-testid="dialog-window"><div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-background p-5 shadow-xl sm:p-6"><div className="flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Window register</p><h2 id="window-dialog-title" className="mt-1 font-display text-xl font-bold">{window ? 'Edit window' : 'Add window'}</h2><p className="mt-1 text-xs text-muted-foreground">Dimensions are recorded in millimetres.</p></div><Button variant="ghost" size="sm" onClick={() => onOpenChange(false)} data-testid="button-close-window-dialog">Close</Button></div><Form {...form}><form onSubmit={form.handleSubmit(save)} className="mt-6 space-y-4" data-testid="form-window"><div className="grid gap-4 sm:grid-cols-2"><FormField control={form.control} name="windowNo" render={({ field }) => <FormItem><FormLabel>Window no.</FormLabel><FormControl><Input {...field} disabled={!canMeasure} data-testid="input-window-no" /></FormControl><FormMessage /></FormItem>} /><FormField control={form.control} name="windowType" render={({ field }) => <FormItem><FormLabel>Window type</FormLabel><FormControl><Input {...field} disabled={!canMeasure} data-testid="input-window-type" /></FormControl><FormMessage /></FormItem>} /><FormField control={form.control} name="widthMm" render={({ field }) => <FormItem><FormLabel>Width (mm)</FormLabel><FormControl><Input {...field} type="number" min="1" disabled={!canMeasure} data-testid="input-window-width" /></FormControl><FormMessage /></FormItem>} /><FormField control={form.control} name="heightMm" render={({ field }) => <FormItem><FormLabel>Height (mm)</FormLabel><FormControl><Input {...field} type="number" min="1" disabled={!canMeasure} data-testid="input-window-height" /></FormControl><FormMessage /></FormItem>} /></div><div className="grid gap-4 sm:grid-cols-3"><WindowSelectField control={form.control} name="frameStatus" label="Frame" options={READINESS_OPTIONS} disabled={!canReadiness} measurementDisabled={!canMeasure} testId="select-window-frame" /><WindowSelectField control={form.control} name="shutterStatus" label="Shutter" options={READINESS_OPTIONS} disabled={!canReadiness} testId="select-window-shutter" /><WindowSelectField control={form.control} name="glassStatus" label="Glass" options={GLASS_OPTIONS} disabled={!canGlass} testId="select-window-glass" /></div><FormField control={form.control} name="pendingReason" render={({ field }) => <FormItem><FormLabel>Pending reason <span className="font-normal text-muted-foreground">(optional)</span></FormLabel><FormControl><Textarea {...field} value={field.value || ''} disabled={!canReadiness} rows={3} data-testid="textarea-window-pending-reason" /></FormControl><FormMessage /></FormItem>} /><div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4"><p className="text-[11px] text-muted-foreground">{!canMeasure ? 'Measurement fields are read-only for your role.' : !canReadiness || !canGlass ? 'Some readiness fields are read-only for your role.' : 'Changes are written to the order register.'}</p><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-window">Cancel</Button><Button type="submit" disabled={pending || (!window && !canMeasure)} data-testid="button-save-window">{pending ? <Loader2 className="animate-spin" size={14} /> : <Save size={14} />} {pending ? 'Saving…' : window ? 'Save window' : 'Add window'}</Button></div></div></form></Form></div></div>;
+  return <div className={open ? 'fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-3 sm:items-center' : 'hidden'} role="dialog" aria-modal="true" aria-labelledby="window-dialog-title" data-testid="dialog-window">
+    <div className="max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-background p-5 shadow-xl sm:p-6">
+      <div className="flex items-start justify-between">
+        <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary">Window register</p><h2 id="window-dialog-title" className="mt-1 font-display text-xl font-bold">{window ? 'Edit window' : 'Add window'}</h2><p className="mt-1 text-xs text-muted-foreground">Dimensions are recorded in millimetres.</p></div>
+        <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)} data-testid="button-close-window-dialog">Close</Button>
+      </div>
+      <Form {...form}>
+        <form onSubmit={form.handleSubmit(save)} className="mt-6 space-y-4" data-testid="form-window">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField control={form.control} name="windowNo" render={({ field }) => <FormItem><FormLabel>Window no.</FormLabel><FormControl><Input {...field} disabled={!canMeasure} data-testid="input-window-no" /></FormControl><FormMessage /></FormItem>} />
+            <FormField control={form.control} name="windowType" render={({ field }) => <FormItem><FormLabel>Window type</FormLabel><FormControl><Input {...field} disabled={!canMeasure} data-testid="input-window-type" /></FormControl><FormMessage /></FormItem>} />
+            <FormField control={form.control} name="widthMm" render={({ field }) => <FormItem><FormLabel>Width (mm)</FormLabel><FormControl><Input {...field} type="number" min="1" disabled={!canMeasure} data-testid="input-window-width" /></FormControl><FormMessage /></FormItem>} />
+            <FormField control={form.control} name="heightMm" render={({ field }) => <FormItem><FormLabel>Height (mm)</FormLabel><FormControl><Input {...field} type="number" min="1" disabled={!canMeasure} data-testid="input-window-height" /></FormControl><FormMessage /></FormItem>} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <WindowSelectField control={form.control} name="frameStatus" label="Frame" options={READINESS_OPTIONS} disabled={!canReadiness} measurementDisabled={!canMeasure} testId="select-window-frame" />
+            {hasShutterWork ? <WindowSelectField control={form.control} name="shutterStatus" label="Shutter" options={READINESS_OPTIONS} disabled={!canReadiness} testId="select-window-shutter" /> : <div className="space-y-1.5 text-sm"><span className="font-medium">Shutter</span><div><span className="inline-flex rounded-md bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-600">N/A</span></div></div>}
+            <WindowSelectField control={form.control} name="glassStatus" label="Glass" options={GLASS_OPTIONS} disabled={!canGlass} testId="select-window-glass" />
+          </div>
+          <FormField control={form.control} name="pendingReason" render={({ field }) => <FormItem><FormLabel>Pending reason <span className="font-normal text-muted-foreground">(optional)</span></FormLabel><FormControl><Textarea {...field} value={field.value || ''} disabled={!canReadiness} rows={3} data-testid="textarea-window-pending-reason" /></FormControl><FormMessage /></FormItem>} />
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
+            <p className="text-[11px] text-muted-foreground">{!canMeasure ? 'Measurement fields are read-only for your role.' : !canReadiness || !canGlass ? 'Some readiness fields are read-only for your role.' : 'Changes are written to the order register.'}</p>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => onOpenChange(false)} data-testid="button-cancel-window">Cancel</Button><Button type="submit" disabled={pending || (!window && !canMeasure)} data-testid="button-save-window">{pending ? <Loader2 className="animate-spin" size={14} /> : <Save size={14} />} {pending ? 'Saving…' : window ? 'Save window' : 'Add window'}</Button></div>
+          </div>
+        </form>
+      </Form>
+    </div>
+  </div>;
 }
 
 function WindowSelectField({ control, name, label, options, disabled, testId, measurementDisabled = disabled }: { control: ReturnType<typeof useForm<WindowFormValues>>['control']; name: 'frameStatus' | 'shutterStatus' | 'glassStatus'; label: string; options: { value: string; label: string }[]; disabled: boolean; testId: string; measurementDisabled?: boolean }) {
@@ -1310,7 +1351,7 @@ function WindowDetailsDialog({ window, onClose }: { window: OrderWindow; onClose
     ['Frame pieces', String(window.frameCount)],
     ['Track count', window.trackCount == null ? 'Not recorded' : String(window.trackCount)],
     ['Frame status', readable(window.frameStatus)],
-    ['Shutter status', readable(window.shutterStatus)],
+    ['Shutter status', hasWindowShutterWork(window) ? readable(window.shutterStatus) : 'N/A'],
     ['Glass status', readable(window.glassStatus)],
     ['Glass shutters', window.glassShutterCount == null || window.glassShutterCount === 0 ? 'N/A' : `${window.glassShutterReadyCount ?? 0} ready / ${window.glassShutterCount} total`],
     ['Mesh shutters', window.meshShutterCount == null || window.meshShutterCount === 0 ? 'N/A' : `${window.meshShutterReadyCount ?? 0} ready / ${window.meshShutterCount} total`],
@@ -1339,9 +1380,7 @@ function PieceStatusList({ pieces }: { pieces: OrderWindow['pieces'] }) {
 }
 
 function hasWindowShutterWork(window: OrderWindow) {
-  return (window.glassShutterCount ?? 0) > 0
-    || (window.meshShutterCount ?? 0) > 0
-    || window.pieces.some((piece) => piece.kind !== 'frame');
+  return hasWindowShutterWorkFromCounts(window.glassShutterCount, window.meshShutterCount, window.pieces);
 }
 
 function isWindowReadyForProduction(window: OrderWindow) {
@@ -2638,7 +2677,7 @@ export default function OrderDetailPage({ user }: { user: User }) {
   const paymentRows = payments.data || [];
   const refundTotal = (orderRefunds.data || []).reduce((sum, refund) => sum + refund.amount, 0);
   const received = paymentRows.filter((payment) => payment.status === OrderPaymentStatus.received).reduce((sum, payment) => sum + payment.amount, 0) - refundTotal;
-  const summary = useMemo(() => ({ count: windowRows.length, sqFt: windowRows.reduce((sum, item) => sum + (item.sqFt ?? 0), 0), measured: windowRows.filter((item) => item.sqFt !== null).length, ready: windowRows.filter((item) => item.frameStatus === OrderWindowReadiness.ready && item.shutterStatus === OrderWindowReadiness.ready && item.glassStatus === OrderGlassStatus.received).length, glass: windowRows.length === 0 ? 'No windows' : windowRows.every((item) => item.glassStatus === OrderGlassStatus.received) ? 'Received' : windowRows.some((item) => item.glassStatus === OrderGlassStatus.partial) ? 'Partial' : 'Pending' }), [windowRows]);
+  const summary = useMemo(() => ({ count: windowRows.length, sqFt: windowRows.reduce((sum, item) => sum + (item.sqFt ?? 0), 0), measured: windowRows.filter((item) => item.sqFt !== null).length, ready: windowRows.filter(isWindowReadyForProduction).length, glass: windowRows.length === 0 ? 'No windows' : windowRows.every((item) => item.glassStatus === OrderGlassStatus.received) ? 'Received' : windowRows.some((item) => item.glassStatus === OrderGlassStatus.partial) ? 'Partial' : 'Pending' }), [windowRows]);
   if (order.isLoading) return <AppShell user={user} title="Order detail" eyebrow="Central order register"><DetailLoading /></AppShell>;
   if (order.isError || !record) return <AppShell user={user} title="Order detail" eyebrow="Central order register"><DetailError onRetry={() => void order.refetch()} /></AppShell>;
   if (!canReadOrder) return <AppShell user={user} title="Order detail" eyebrow="Central order register"><ZeroState icon={CircleAlert} title="Order access is restricted" description="You need order-hub view access to open this order record." testId="state-order-access-restricted" /></AppShell>;

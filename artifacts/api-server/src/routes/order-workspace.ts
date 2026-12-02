@@ -1803,6 +1803,7 @@ router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> =>
   const next = { ...old, ...changes };
   const sqFt = next.widthMm !== null && next.heightMm !== null ? Math.round((next.widthMm * next.heightMm / 92903.04) * 1000) / 1000 : null;
   const updates: any = { ...changes, sqFt, updatedAt: new Date(), updatedBy: actor.id };
+   if (!hasApplicableShutters(next)) updates.shutterStatus = "ready";
   let pieceCountWarning: string | null = null;
   if (["frameCount", "glassShutterCount", "meshShutterCount"].some((key) => keys.includes(key))) {
     const reconciled = reconcileWindowPieceCounts(old, {

@@ -516,7 +516,31 @@ router.get("/dashboard/operations", async (req, res): Promise<void> => {
                     {
                       $and: [
                         { $eq: ["$frameStatus", "ready"] },
-                        { $eq: ["$shutterStatus", "ready"] },
+                        {
+                          $or: [
+                            { $eq: ["$shutterStatus", "ready"] },
+                            {
+                              $and: [
+                                { $eq: [{ $ifNull: ["$glassShutterCount", 0] }, 0] },
+                                { $eq: [{ $ifNull: ["$meshShutterCount", 0] }, 0] },
+                                {
+                                  $eq: [
+                                    {
+                                      $size: {
+                                        $filter: {
+                                          input: { $ifNull: ["$pieces", []] },
+                                          as: "piece",
+                                          cond: { $ne: ["$$piece.kind", "frame"] },
+                                        },
+                                      },
+                                    },
+                                    0,
+                                  ],
+                                },
+                              ],
+                            },
+                          ],
+                        },
                         { $eq: ["$glassStatus", "received"] },
                       ],
                     },
