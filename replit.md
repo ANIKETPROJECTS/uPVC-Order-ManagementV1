@@ -5,6 +5,7 @@ An internal order, quotation, and production tracking system for a uPVC windows 
 ## Run & Operate
 
 - On a fresh import, run `pnpm install --frozen-lockfile` from the workspace root.
+- Keep the `cross-spawn` override on the current Node 20-compatible 7.x release: the imported 7.0.6 archive was blocked by the package registry.
 - In Replit, start the existing managed workflows `artifacts/api-server: API Server` and `artifacts/upvc-order-management: web`. Open the web app at `/`; API routes are served at `/api`. The Canvas preview workflow is optional and is not needed to run the app. No replacement workflows are needed.
 - Managed workflows supply `PORT` and `BASE_PATH`; the commands below are package entry points, not standalone shell commands without that environment.
 - `pnpm --filter @workspace/api-server run dev` — run the API server
