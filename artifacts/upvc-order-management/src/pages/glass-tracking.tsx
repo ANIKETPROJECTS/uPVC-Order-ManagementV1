@@ -80,6 +80,10 @@ export default function GlassTrackingPage({ user }: { user: User }) {
   const [view, setView] = useState<ViewMode>('list');
   const [expandedOrderId, setExpandedOrderId] = useState<string | null>(null);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [windowDeleteTarget, setWindowDeleteTarget] = useState<{
+    order: GlassTrackingOrder;
+    item: GlassTrackingOrder['items'][number];
+  } | null>(null);
   const orders = trackingQuery.data || [];
   const locations = useMemo(() => [...new Set(orders.map((order) => order.locationName))]
     .sort((a, b) => a.localeCompare(b)), [orders]);
@@ -163,6 +167,58 @@ export default function GlassTrackingPage({ user }: { user: User }) {
     });
   };
 
+  const deleteWindowLine = () => {
+    if (!canEdit || !windowDeleteTarget) return;
+    const { order, item } = windowDeleteTarget;
+    const remainingItems = order.items.filter((current) => current.id !== item.id);
+    if (remainingItems.length === order.items.length) {
+      setWindowDeleteTarget(null);
+      toast({ title: 'Window line was not found', description: 'Refresh the Glass register and try again.', variant: 'destructive' });
+      return;
+    }
+
+    if (remainingItems.length === 0) {
+      deleteTracking.mutate({ id: order.orderRecordId }, {
+        onSuccess: () => {
+          void queryClient.invalidateQueries({ queryKey: getGetGlassTrackingQueryKey() });
+          setWindowDeleteTarget(null);
+          setExpandedOrderId(null);
+          setEditingOrderId(null);
+          toast({
+            title: 'Last window deleted',
+            description: `${order.orderId} remains in the register as pending. Workbook import history is retained.`,
+          });
+        },
+        onError: () => toast({ title: 'Could not delete this window', description: 'No glass data was changed. Refresh and try again.', variant: 'destructive' }),
+      });
+      return;
+    }
+
+    updateDetails.mutate({
+      id: order.orderRecordId,
+      data: {
+        items: remainingItems.map((line) => ({
+          id: line.id,
+          villaNo: line.villaNo,
+          windowNo: line.windowNo,
+          glassType: line.glassType,
+          widthMm: line.widthMm,
+          heightMm: line.heightMm,
+          ordered: line.ordered,
+          received: line.received,
+          broken: line.broken,
+        })),
+      },
+    }, {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: getGetGlassTrackingQueryKey() });
+        setWindowDeleteTarget(null);
+        toast({ title: 'Window deleted', description: `${item.windowNo} was removed from ${order.orderId}. Other windows and workbook history remain.` });
+      },
+      onError: () => toast({ title: 'Could not delete this window', description: 'No glass data was changed. Refresh and try again.', variant: 'destructive' }),
+    });
+  };
+
   const clearFilters = () => { setSearch(''); setStatusFilter('all'); setLocationFilter('all'); };
   const hasFilters = Boolean(search || statusFilter !== 'all' || locationFilter !== 'all');
 
@@ -170,8 +226,13 @@ export default function GlassTrackingPage({ user }: { user: User }) {
     orderId={order.orderId}
     items={order.items}
     canEdit={canEdit}
-    isSaving={updateQuantities.isPending && updateQuantities.variables?.id === order.orderRecordId}
+    isSaving={
+      (updateQuantities.isPending && updateQuantities.variables?.id === order.orderRecordId)
+      || (updateDetails.isPending && updateDetails.variables?.id === order.orderRecordId)
+      || (deleteTracking.isPending && deleteTracking.variables?.id === order.orderRecordId)
+    }
     onSave={(items) => saveQuantities(order, items)}
+    onDeleteItem={(item) => setWindowDeleteTarget({ order, item })}
   />;
 
   return <AppShell user={user} title="Glass Tracking" eyebrow="Module · glass tracking">
@@ -270,7 +331,7 @@ export default function GlassTrackingPage({ user }: { user: User }) {
                               <div className="flex justify-end gap-1.5">
                                 <button type="button" onClick={() => { setEditingOrderId(null); setExpandedOrderId(expanded ? null : order.orderRecordId); }} aria-expanded={expanded} aria-label={`${expanded ? 'Hide' : 'Show'} glass details for ${order.orderId}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2 text-[11px] font-semibold hover:bg-muted" data-testid={`button-glass-details-${order.orderRecordId}`}>{expanded ? 'Hide' : 'Details'}{expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
                                 {canEdit && <button type="button" onClick={() => { setExpandedOrderId(null); setEditingOrderId(editingOrderId === order.orderRecordId ? null : order.orderRecordId); }} aria-expanded={editingOrderId === order.orderRecordId} aria-label={`${editingOrderId === order.orderRecordId ? 'Close edit' : 'Edit'} glass tracking for ${order.orderId}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary/20 px-2 text-[11px] font-semibold text-primary hover:bg-primary/5" data-testid={`button-glass-edit-${order.orderRecordId}`}><Pencil size={12} /> Edit</button>}
-                                {canEdit && (order.glassInputFilename || order.items.length > 0) && <button type="button" onClick={() => removeTracking(order)} disabled={deleteTracking.isPending} aria-label={`Delete glass tracking for ${order.orderId}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/20 px-2 text-[11px] font-semibold text-destructive hover:bg-destructive/5 disabled:opacity-50" data-testid={`button-glass-delete-${order.orderRecordId}`}><Trash2 size={12} /> Delete</button>}
+                                {canEdit && <button type="button" onClick={() => removeTracking(order)} disabled={deleteTracking.isPending || (!order.glassInputFilename && order.items.length === 0)} title={order.glassInputFilename || order.items.length > 0 ? 'Delete Glass Tracking data; keep the order and workbook history.' : 'There is no Glass Tracking data to delete.'} aria-label={`Delete glass tracking record for ${order.orderId}`} className="inline-flex h-8 items-center gap-1 rounded-lg border border-destructive/20 px-2 text-[11px] font-semibold text-destructive hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-50" data-testid={`button-glass-delete-${order.orderRecordId}`}><Trash2 size={12} /> Delete</button>}
                               </div>
                             </td>
                           </tr>
@@ -292,7 +353,7 @@ export default function GlassTrackingPage({ user }: { user: User }) {
                           <div className="mt-4 flex flex-wrap gap-2">
                             <button type="button" onClick={() => { setEditingOrderId(null); setExpandedOrderId(expanded ? null : order.orderRecordId); }} aria-expanded={expanded} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-[11px] font-semibold hover:bg-muted" data-testid={`button-glass-details-${order.orderRecordId}`}>{expanded ? 'Hide window details' : 'View window details'}{expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</button>
                             {canEdit && <button type="button" onClick={() => { setExpandedOrderId(null); setEditingOrderId(editingOrderId === order.orderRecordId ? null : order.orderRecordId); }} aria-expanded={editingOrderId === order.orderRecordId} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/20 px-2.5 text-[11px] font-semibold text-primary hover:bg-primary/5" data-testid={`button-glass-edit-${order.orderRecordId}`}><Pencil size={12} /> {editingOrderId === order.orderRecordId ? 'Close editor' : 'Edit'}</button>}
-                            {canEdit && (order.glassInputFilename || order.items.length > 0) && <button type="button" onClick={() => removeTracking(order)} disabled={deleteTracking.isPending} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-destructive/20 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/5 disabled:opacity-50" data-testid={`button-glass-delete-${order.orderRecordId}`}><Trash2 size={12} /> Delete</button>}
+                            {canEdit && <button type="button" onClick={() => removeTracking(order)} disabled={deleteTracking.isPending || (!order.glassInputFilename && order.items.length === 0)} title={order.glassInputFilename || order.items.length > 0 ? 'Delete Glass Tracking data; keep the order and workbook history.' : 'There is no Glass Tracking data to delete.'} aria-label={`Delete glass tracking record for ${order.orderId}`} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-destructive/20 px-2.5 text-[11px] font-semibold text-destructive hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-50" data-testid={`button-glass-delete-${order.orderRecordId}`}><Trash2 size={12} /> Delete</button>}
                           </div>
                           {expanded && <div className="mt-3">{editor(order)}</div>}
                           {editingOrderId === order.orderRecordId && <div className="mt-3"><GlassTrackingItemEditor key={order.orderRecordId} orderId={order.orderId} items={order.items} isSaving={updateDetails.isPending && updateDetails.variables?.id === order.orderRecordId} onSave={(items) => saveDetails(order, items)} onCancel={() => setEditingOrderId(null)} /></div>}
@@ -300,6 +361,25 @@ export default function GlassTrackingPage({ user }: { user: User }) {
                       })}</div>}
         </div>
       </section>
+      {windowDeleteTarget && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="presentation" onClick={(event) => { if (event.target === event.currentTarget && !updateDetails.isPending && !deleteTracking.isPending) setWindowDeleteTarget(null); }}>
+        <div className="w-full max-w-md space-y-4 rounded-xl border bg-card p-5 shadow-xl" role="alertdialog" aria-modal="true" aria-labelledby="glass-window-delete-title" data-testid="dialog-delete-glass-window">
+          <div>
+            <h2 id="glass-window-delete-title" className="font-display text-lg font-bold">Delete window {windowDeleteTarget.item.windowNo}?</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Remove {windowDeleteTarget.item.glassType} from {windowDeleteTarget.order.orderId}?
+              {windowDeleteTarget.order.items.length === 1
+                ? ' This is the last window; the Glass Tracking data will be cleared, while the order and workbook history remain.'
+                : ' Other windows, the order, and workbook history will remain.'}
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" disabled={updateDetails.isPending || deleteTracking.isPending} onClick={() => setWindowDeleteTarget(null)} className="h-9 rounded-lg border border-border px-3 text-xs font-semibold hover:bg-muted disabled:opacity-50">Cancel</button>
+            <button type="button" disabled={updateDetails.isPending || deleteTracking.isPending} onClick={deleteWindowLine} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-destructive px-3 text-xs font-bold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-50" data-testid="button-confirm-delete-glass-window">
+              <Trash2 size={13} /> {updateDetails.isPending || deleteTracking.isPending ? 'Deleting…' : 'Delete window'}
+            </button>
+          </div>
+        </div>
+      </div>}
     </div>
   </AppShell>;
 }

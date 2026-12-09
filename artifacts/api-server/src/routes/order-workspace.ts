@@ -40,6 +40,9 @@ import {
   UpdateOrderDocumentCategoryBody, UpdateOrderDocumentCategoryParams, UpdateOrderDocumentCategoryResponse,
   UpdateOrderWindowParams, UpdateOrderWindowResponse, UpdatePaymentFlagBody, UpdatePaymentFlagParams, UpdatePaymentFlagResponse, VoidOrderPaymentBody, VoidOrderPaymentParams, VoidOrderPaymentResponse,
   UpdateConfirmationRecordLinkBody, UpdateConfirmationRecordLinkParams, UpdateConfirmationRecordLinkResponse,
+  UpdateConfirmationRecordBody, UpdateConfirmationRecordParams, UpdateConfirmationRecordResponse,
+  DeleteConfirmationRecordParams, DeleteConfirmationRecordResponse,
+  DeleteConfirmationRecordVersionParams, DeleteConfirmationRecordVersionResponse,
   UploadOrderDocumentParams, UploadOrderDocumentResponse, UploadQuotationConfirmationDocumentParams,
   UploadQuotationConfirmationDocumentResponse,
 } from "@workspace/api-zod";
@@ -47,6 +50,7 @@ import {
   getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getMeasurementVersions, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments,
   getOrderRefunds, getOrders, getOrderWindows, getGlassTrackingOrders, getGlassTrackingWorkbookImports, getQuotationRateSubmissions, getPublicUser, getUsers, type DocumentCategory, type MeasurementRecordDocument, type OrderDocument, type OrderWindowDocument, type OrderWindowPieceDocument,
   getQrPrintJobs, getQrStickerSettings, getQrStickerSettingsAudit, type QrPrintJobDocument, type QrPrintJobPieceDocument,
+  type ConfirmationRecordDocument, type ConfirmationRecordRevision,
   type GlassTrackingItemDocument, type GlassTrackingOrderDocument, type OrderPaymentDocument,
   type OrderPaymentFlagDocument, type PaymentFlagActionDocument, type OrderRefundDocument,
 } from "../lib/mongo";
@@ -90,6 +94,112 @@ async function context(req: Parameters<RequestHandler>[0], res: Parameters<Reque
   if (!["view", "edit"].includes(pub.permissions["order-hub"] ?? "none")) { res.status(403).json({ error: "Client and order access is required." }); return null; }
   if (module && !(pub.roleId === "master-admin" || pub.permissions[module] === "edit" || (!edit && pub.permissions[module] === "view"))) { res.status(403).json({ error: `${module} access is required.` }); return null; }
   return { id: user._id, name: user.name, permissions: pub.permissions, masterAdmin: pub.roleId === "master-admin" };
+}
+
+function confirmationRevisionHistory(record: ConfirmationRecordDocument): ConfirmationRecordRevision[] {
+  const history = new Map<number, ConfirmationRecordRevision>(
+    (record.versionHistory ?? []).map((revision) => [revision.versionNumber, { ...revision }]),
+  );
+  for (const [kind, versions] of [["pdf", record.pdfVersions], ["excel", record.excelVersions]] as const) {
+    versions.forEach((file, index) => {
+      const versionNumber = file.versionNumber ?? index + 1;
+      const previous = history.get(versionNumber);
+      history.set(versionNumber, {
+        versionNumber,
+        reason: previous?.reason || file.reason || "Existing version",
+        createdAt: previous?.createdAt ?? file.uploadedAt,
+        uploadedBy: previous?.uploadedBy || file.uploadedBy,
+        ...(previous?.pdfFilename ? { pdfFilename: previous.pdfFilename } : {}),
+        ...(previous?.excelFilename ? { excelFilename: previous.excelFilename } : {}),
+        ...(kind === "pdf" ? { pdfFilename: file.filename } : { excelFilename: file.filename }),
+        ...(previous?.deletedAt ? { deletedAt: previous.deletedAt } : {}),
+        ...(previous?.deletedBy ? { deletedBy: previous.deletedBy } : {}),
+      });
+    });
+  }
+  return [...history.values()].sort((a, b) => a.versionNumber - b.versionNumber);
+}
+
+function confirmationRevisionIsDeleted(record: ConfirmationRecordDocument, versionNumber: number): boolean {
+  return confirmationRevisionHistory(record).some((revision) => revision.versionNumber === versionNumber && Boolean(revision.deletedAt));
+}
+
+function latestConfirmationRevisionNumber(record: ConfirmationRecordDocument): number {
+  return Math.max(0, ...confirmationRevisionHistory(record).map((revision) => revision.versionNumber));
+}
+
+function latestActiveConfirmationRevisionNumber(record: ConfirmationRecordDocument): number {
+  return Math.max(0, ...confirmationRevisionHistory(record)
+    .filter((revision) => !revision.deletedAt)
+    .map((revision) => revision.versionNumber));
+}
+
+async function preserveConfirmationFilesInOrder(
+  db: Awaited<ReturnType<typeof getMongoDb>>,
+  record: ConfirmationRecordDocument,
+  orderRecordId: string,
+  actorId: string,
+  onlyVersionNumber?: number,
+): Promise<number> {
+  const orderDocuments = getOrderDocumentMetadata(db);
+  const latestActiveExcelVersion = Math.max(
+    0,
+    ...record.excelVersions
+      .map((file, index) => file.versionNumber ?? index + 1)
+      .filter((versionNumber) => !confirmationRevisionIsDeleted(record, versionNumber)),
+  );
+  let preserved = 0;
+  for (const [kind, versions] of [["pdf", record.pdfVersions], ["excel", record.excelVersions]] as const) {
+    for (const [index, file] of versions.entries()) {
+      const versionNumber = file.versionNumber ?? index + 1;
+      if (onlyVersionNumber !== undefined && versionNumber !== onlyVersionNumber) continue;
+      const storagePath = resolveProjectUploadPath(file.storagePath);
+      if (!storagePath) throw new Error(`The saved ${kind.toUpperCase()} for v${versionNumber} is unavailable.`);
+      const existing = await orderDocuments.findOne({
+        orderRecordId,
+        confirmationRecordId: record._id,
+        confirmationFileKind: kind,
+        confirmationVersion: versionNumber,
+        archivedAt: { $exists: false },
+      } as any);
+      let confirmationInfo = existing?.confirmationInfo ?? null;
+      if (kind === "excel" && versionNumber === latestActiveExcelVersion) {
+        const storedInfoMatchesVersion = record.excelConfirmationVersion === versionNumber
+          || (record.excelConfirmationVersion == null && Boolean(record.excelConfirmationInfo));
+        confirmationInfo = storedInfoMatchesVersion ? record.excelConfirmationInfo ?? null : null;
+        if (!confirmationInfo) {
+          confirmationInfo = await extractConfirmationInfo(await readFile(storagePath), file.filename);
+          await getConfirmationRecords(db).updateOne(
+            { _id: record._id },
+            { $set: { excelConfirmationInfo: confirmationInfo, excelConfirmationVersion: versionNumber, updatedAt: new Date() } },
+          );
+        }
+      }
+      const values = {
+        filename: file.filename,
+        category: "confirmation",
+        confirmationFileKind: kind,
+        confirmationVersion: versionNumber,
+        contentType: file.contentType,
+        sizeBytes: file.sizeBytes,
+        storagePath: file.storagePath,
+        uploadedBy: existing?.uploadedBy || file.uploadedBy || actorId,
+        uploadedAt: existing?.uploadedAt ?? file.uploadedAt,
+        confirmationInfo,
+      };
+      if (existing) await orderDocuments.updateOne({ _id: existing._id }, { $set: values } as any);
+      else await orderDocuments.insertOne({
+        _id: randomUUID(),
+        orderRecordId,
+        quotationRequestId: null,
+        confirmationRecordId: record._id,
+        ...values,
+        gridFsId: null,
+      } as any);
+      preserved += 1;
+    }
+  }
+  return preserved;
 }
 function hasModuleEdit(actor: UserContext, module: string) {
   return actor.masterAdmin || actor.permissions[module] === "edit";
@@ -780,25 +890,13 @@ router.get("/confirmation-records", async (req, res): Promise<void> => {
     : [];
   const orderIdByRecord = new Map(orders.map((order) => [order._id, order.orderId]));
   res.json(rows.map((record) => {
-    const historyByVersion = new Map<number, any>();
-    for (const [kind, versions] of [["pdf", record.pdfVersions], ["excel", record.excelVersions]] as const) {
-      versions.forEach((version, index) => {
-        const versionNumber = version.versionNumber ?? index + 1;
-        const previous = historyByVersion.get(versionNumber) ?? {
-          versionNumber, reason: "Imported existing version", createdAt: version.uploadedAt, uploadedBy: version.uploadedBy,
-        };
-        historyByVersion.set(versionNumber, {
-          ...previous, reason: version.reason ?? previous.reason,
-          [`${kind}Filename`]: version.filename,
-        });
-      });
-    }
     return {
       ...record,
       pdfVersions: record.pdfVersions.map((version, index) => ({ ...version, versionNumber: version.versionNumber ?? index + 1, reason: version.reason ?? "Imported existing version" })),
       excelVersions: record.excelVersions.map((version, index) => ({ ...version, versionNumber: version.versionNumber ?? index + 1, reason: version.reason ?? "Imported existing version" })),
-      versionHistory: record.versionHistory ?? [...historyByVersion.values()].sort((a, b) => a.versionNumber - b.versionNumber),
+      versionHistory: confirmationRevisionHistory(record),
       linkedVersionNumber: record.linkedVersionNumber ?? null,
+      excelConfirmationVersion: record.excelConfirmationVersion ?? null,
       quotationRecordId: record.quotationRecordId ?? null,
       measurementRecordId: record.measurementRecordId ?? null,
       orderId: record.orderRecordId ? orderIdByRecord.get(record.orderRecordId) ?? null : null,
@@ -927,6 +1025,7 @@ router.post("/confirmation-records", async (req, res): Promise<void> => {
     pdfVersions: [],
     excelVersions: [],
     excelConfirmationInfo: null,
+    excelConfirmationVersion: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -944,6 +1043,230 @@ router.post("/confirmation-records", async (req, res): Promise<void> => {
     });
   }
   res.status(201).json({ ...record, orderId: null });
+});
+
+router.patch("/confirmation-records/:recordId", async (req, res): Promise<void> => {
+  const params = UpdateConfirmationRecordParams.safeParse(req.params);
+  const body = UpdateConfirmationRecordBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: !params.success ? params.error.message : body.success ? "Invalid confirmation record." : body.error.message });
+    return;
+  }
+  const actor = await context(req, res, "confirmation", true);
+  if (!actor) return;
+  const db = await getMongoDb();
+  const records = getConfirmationRecords(db);
+  const record = await records.findOne({ _id: params.data.recordId });
+  if (!record) {
+    res.status(404).json({ error: "Confirmation record not found." });
+    return;
+  }
+
+  const clientName = body.data.clientName.trim();
+  const location = body.data.location.trim();
+  if (!clientName || !location) {
+    res.status(400).json({ error: "Client name and location are required." });
+    return;
+  }
+  const status = body.data.clientDecisionStatus;
+  const decisionNote = body.data.clientDecisionNote?.trim() ?? "";
+  const needsDecisionNote = status === "rejected_by_client" || status === "revision_requested_by_client";
+  if (needsDecisionNote && !decisionNote) {
+    res.status(400).json({ error: "A reason is required when the client rejects or requests a revision." });
+    return;
+  }
+
+  const measurement = body.data.measurementRecordId
+    ? await getMeasurementRecords(db).findOne({ _id: body.data.measurementRecordId })
+    : null;
+  if (body.data.measurementRecordId && !measurement) {
+    res.status(404).json({ error: "Measurement sheet not found." });
+    return;
+  }
+  if (measurement && measurement._id !== record.measurementRecordId) {
+    const uploadedVersion = await getMeasurementVersions(db).findOne({ recordId: measurement._id }, { projection: { _id: 1 } });
+    if (!uploadedVersion) {
+      res.status(400).json({ error: "Upload a measurement sheet before linking it." });
+      return;
+    }
+  }
+
+  let quotationId: string | null = null;
+  let quotationRecordId: string | null = null;
+  let quotationKind: "quotation" | "rate_request" | null = null;
+  if (body.data.quotationRecordId) {
+    const isUnchangedLink = body.data.quotationRecordId === record.quotationRecordId;
+    const quotation = await getQuotations(db).findOne({
+      _id: body.data.quotationRecordId,
+      ...(isUnchangedLink ? {} : { archivedAt: null }),
+    });
+    if (quotation && (isUnchangedLink || (
+      quotation.uploadedDocument?.storagePath
+      || quotation.uploadedDocumentVersions?.some((version) => version.storagePath)
+    ))) {
+      quotationId = isUnchangedLink ? record.quotationId : quotation.quoteNo;
+      quotationRecordId = quotation._id;
+      quotationKind = "quotation";
+    } else {
+      const submission = await getQuotationRateSubmissions(db).findOne({ _id: body.data.quotationRecordId });
+      if (!submission || (!isUnchangedLink && (!submission.pdfFilename || !(submission.pdfStoragePath || submission.pdfGridFsId)))) {
+        res.status(404).json({ error: "Uploaded quotation not found." });
+        return;
+      }
+      quotationId = isUnchangedLink ? record.quotationId : submission._id;
+      quotationRecordId = submission._id;
+      quotationKind = "rate_request";
+    }
+  }
+
+  let targetOrder: { _id: string; orderId: string } | null = null;
+  if (body.data.orderRecordId) {
+    targetOrder = await getOrders(db).findOne(
+      { _id: body.data.orderRecordId },
+      { projection: { _id: 1, orderId: 1 } },
+    );
+    if (!targetOrder) {
+      res.status(404).json({ error: "Order not found." });
+      return;
+    }
+    if (targetOrder._id !== record.orderRecordId && latestActiveConfirmationRevisionNumber(record) === 0) {
+      res.status(400).json({ error: "Upload an active confirmation file before linking this record to an order." });
+      return;
+    }
+    if (targetOrder._id !== record.orderRecordId) {
+      try {
+        await preserveConfirmationFilesInOrder(db, record, targetOrder._id, actor.id);
+      } catch (error) {
+        res.status(409).json({ error: error instanceof Error ? error.message : "Confirmation files could not be retained in the target order." });
+        return;
+      }
+    }
+  }
+
+  const previousQuotationRecordId = record.quotationRecordId ?? null;
+  if (previousQuotationRecordId && previousQuotationRecordId !== quotationRecordId) {
+    await getQuotations(db).updateOne(
+      { _id: previousQuotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+    await getQuotationRateSubmissions(db).updateOne(
+      { _id: previousQuotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+  }
+  const now = new Date();
+  const measurementSheetId = measurement
+    ? measurement.sheetId ?? measurement.legacyId ?? measurement._id
+    : null;
+  const values = {
+    clientName,
+    location,
+    quotationId,
+    quotationRecordId,
+    measurementSheetId,
+    measurementRecordId: measurement?._id ?? null,
+    orderRecordId: targetOrder?._id ?? null,
+    linkedVersionNumber: targetOrder
+      ? targetOrder._id === record.orderRecordId
+        ? record.linkedVersionNumber ?? latestActiveConfirmationRevisionNumber(record)
+        : latestActiveConfirmationRevisionNumber(record)
+      : null,
+    reviewedVersionNumber: targetOrder
+      ? targetOrder._id === record.orderRecordId
+        ? record.reviewedVersionNumber ?? record.linkedVersionNumber ?? latestActiveConfirmationRevisionNumber(record)
+        : latestActiveConfirmationRevisionNumber(record)
+      : null,
+    clientDecisionStatus: status,
+    clientDecisionNote: status && status !== "approved_by_client" ? decisionNote : null,
+    clientDecisionUpdatedAt: status !== (record.clientDecisionStatus ?? null) || (status && decisionNote !== (record.clientDecisionNote ?? ""))
+      ? now
+      : record.clientDecisionUpdatedAt ?? null,
+    clientDecisionUpdatedBy: status !== (record.clientDecisionStatus ?? null) || (status && decisionNote !== (record.clientDecisionNote ?? ""))
+      ? actor.name
+      : record.clientDecisionUpdatedBy ?? null,
+    updatedAt: now,
+  };
+  await records.updateOne({ _id: record._id }, { $set: values });
+  if (quotationRecordId && quotationKind === "quotation") {
+    await getQuotations(db).updateOne(
+      { _id: quotationRecordId },
+      {
+        $set: { outcomeStatus: "won", lostReason: null, outcomeSource: "confirmation", updatedAt: now },
+        $addToSet: { confirmationRecordIds: record._id },
+      },
+    );
+  } else if (quotationRecordId && quotationKind === "rate_request") {
+    await getQuotationRateSubmissions(db).updateOne(
+      { _id: quotationRecordId },
+      {
+        $set: { outcomeStatus: "won", lostReason: null, outcomeSource: "confirmation", updatedAt: now },
+        $addToSet: { confirmationRecordIds: record._id },
+      },
+    );
+  }
+  const response = {
+    ...record,
+    ...values,
+    orderId: targetOrder?.orderId ?? null,
+    pdfVersions: record.pdfVersions.map((version, index) => ({ ...version, versionNumber: version.versionNumber ?? index + 1, reason: version.reason ?? "Imported existing version" })),
+    excelVersions: record.excelVersions.map((version, index) => ({ ...version, versionNumber: version.versionNumber ?? index + 1, reason: version.reason ?? "Imported existing version" })),
+    versionHistory: confirmationRevisionHistory(record),
+    excelConfirmationInfo: record.excelConfirmationInfo ?? null,
+    excelConfirmationVersion: record.excelConfirmationVersion ?? null,
+  };
+  res.json(UpdateConfirmationRecordResponse.parse(response));
+});
+
+router.delete("/confirmation-records/:recordId", async (req, res): Promise<void> => {
+  const params = DeleteConfirmationRecordParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const actor = await context(req, res, "confirmation", true);
+  if (!actor) return;
+  const db = await getMongoDb();
+  const records = getConfirmationRecords(db);
+  const record = await records.findOne({ _id: params.data.recordId });
+  if (!record) {
+    res.status(404).json({ error: "Confirmation record not found." });
+    return;
+  }
+  if (!record.orderRecordId) {
+    res.status(409).json({ error: "Link this confirmation to an order before deleting it so its files can be retained in Order Documents." });
+    return;
+  }
+  const order = await getOrders(db).findOne({ _id: record.orderRecordId }, { projection: { _id: 1, orderId: 1 } });
+  if (!order) {
+    res.status(409).json({ error: "The linked order is no longer available, so the confirmation cannot be safely deleted." });
+    return;
+  }
+  let filesPreserved: number;
+  try {
+    filesPreserved = await preserveConfirmationFilesInOrder(db, record, order._id, actor.id);
+  } catch (error) {
+    res.status(409).json({ error: error instanceof Error ? error.message : "Confirmation files could not be retained in Order Documents." });
+    return;
+  }
+
+  const quotationRecordId = record.quotationRecordId ?? null;
+  if (quotationRecordId) {
+    await getQuotations(db).updateOne(
+      { _id: quotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+    await getQuotationRateSubmissions(db).updateOne(
+      { _id: quotationRecordId },
+      { $pull: { confirmationRecordIds: record._id } },
+    );
+  }
+  await records.deleteOne({ _id: record._id });
+  res.json(DeleteConfirmationRecordResponse.parse({
+    confirmationId: record.confirmationId,
+    orderId: order.orderId,
+    filesPreserved,
+    deletedAt: new Date(),
+  }));
 });
 
 router.patch("/confirmation-records/:recordId/links", async (req, res): Promise<void> => {
@@ -1117,20 +1440,17 @@ router.post("/confirmation-records/:recordId/files/:kind/:filename", async (req,
     const fields: "pdfVersions" | "excelVersions" = kind === "pdf" ? "pdfVersions" : "excelVersions";
     const pdfVersions = record.pdfVersions.map((item, index) => ({ ...item, versionNumber: item.versionNumber ?? index + 1, reason: item.reason ?? "Existing version" }));
     const excelVersions = record.excelVersions.map((item, index) => ({ ...item, versionNumber: item.versionNumber ?? index + 1, reason: item.reason ?? "Existing version" }));
-    const latestVersion = Math.max(0, ...pdfVersions.map((item) => item.versionNumber), ...excelVersions.map((item) => item.versionNumber));
+    const latestVersion = latestConfirmationRevisionNumber(record);
     if (requestedVersion > latestVersion + 1 || requestedVersion < latestVersion) {
       res.status(409).json({ error: `Upload the next shared version, v${latestVersion + 1}.` });
       return;
     }
-    const legacyHistory = new Map<number, { versionNumber: number; reason: string; createdAt: Date; uploadedBy: string; pdfFilename?: string; excelFilename?: string }>();
-    for (const [kind, versions] of [["pdf", pdfVersions], ["excel", excelVersions]] as const) {
-      versions.forEach((item) => {
-        const previous = legacyHistory.get(item.versionNumber) ?? { versionNumber: item.versionNumber, reason: item.reason, createdAt: item.uploadedAt, uploadedBy: item.uploadedBy };
-        legacyHistory.set(item.versionNumber, { ...previous, reason: item.reason, [`${kind}Filename`]: item.filename });
-      });
-    }
-    const history = record.versionHistory ?? [...legacyHistory.values()];
+    const history = confirmationRevisionHistory(record);
     const existingRevision = history.find((item) => item.versionNumber === requestedVersion);
+    if (existingRevision?.deletedAt) {
+      res.status(409).json({ error: "This revision was removed. Upload a new revision instead." });
+      return;
+    }
     if (existingRevision && existingRevision.reason !== reason) {
       res.status(409).json({ error: "Both files in a version must use the same reason." });
       return;
@@ -1150,7 +1470,7 @@ router.post("/confirmation-records/:recordId/files/:kind/:filename", async (req,
       [fields]: [...currentFileVersions, version],
       versionHistory: [...history.filter((item) => item.versionNumber !== requestedVersion), revision].sort((a, b) => a.versionNumber - b.versionNumber),
       ...(record.orderRecordId ? { linkedVersionNumber: record.linkedVersionNumber ?? latestVersion } : {}),
-      ...(info ? { excelConfirmationInfo: info } : {}),
+      ...(info ? { excelConfirmationInfo: info, excelConfirmationVersion: requestedVersion } : {}),
       updatedAt: new Date(),
     } as any });
     res.status(201).json({ version, confirmationInfo: info });
@@ -1169,16 +1489,71 @@ router.get("/confirmation-records/:recordId/file-versions/:kind/:version", async
   res.download(filePath, version.filename);
 });
 
+router.delete("/confirmation-records/:recordId/versions/:version", async (req, res): Promise<void> => {
+  const params = DeleteConfirmationRecordVersionParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+  const actor = await context(req, res, "confirmation", true);
+  if (!actor) return;
+  const db = await getMongoDb();
+  const records = getConfirmationRecords(db);
+  const record = await records.findOne({ _id: params.data.recordId });
+  if (!record) {
+    res.status(404).json({ error: "Confirmation record not found." });
+    return;
+  }
+  const versionNumber = params.data.version;
+  const history = confirmationRevisionHistory(record);
+  const revision = history.find((item) => item.versionNumber === versionNumber);
+  if (!revision) {
+    res.status(404).json({ error: "Confirmation version not found." });
+    return;
+  }
+  if (revision.deletedAt) {
+    res.status(409).json({ error: "This version has already been removed." });
+    return;
+  }
+  if (record.orderRecordId) {
+    const order = await getOrders(db).findOne({ _id: record.orderRecordId }, { projection: { _id: 1 } });
+    if (!order) {
+      res.status(409).json({ error: "The linked order is unavailable, so its document copy cannot be verified." });
+      return;
+    }
+    try {
+      await preserveConfirmationFilesInOrder(db, record, order._id, actor.id, versionNumber);
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : "The version could not be retained in Order Documents." });
+      return;
+    }
+  }
+  const deletedAt = new Date();
+  const updatedHistory = history.map((item) => item.versionNumber === versionNumber
+    ? { ...item, deletedAt, deletedBy: actor.id }
+    : item);
+  const latestExcelVersion = Math.max(0, ...record.excelVersions.map((file, index) => file.versionNumber ?? index + 1));
+  const storedInfoVersion = record.excelConfirmationVersion ?? (record.excelConfirmationInfo ? latestExcelVersion : null);
+  await records.updateOne({ _id: record._id }, { $set: {
+    versionHistory: updatedHistory,
+    ...(storedInfoVersion === versionNumber ? { excelConfirmationInfo: null, excelConfirmationVersion: null } : {}),
+    updatedAt: deletedAt,
+  } });
+  res.json(DeleteConfirmationRecordVersionResponse.parse({
+    recordId: record._id,
+    versionNumber,
+    deletedAt,
+    deletedBy: actor.name,
+    orderDocumentCopyPreserved: Boolean(record.orderRecordId),
+  }));
+});
+
 router.get("/orders/:id/confirmation-version-status", async (req, res): Promise<void> => {
   const actor = await context(req, res, "confirmation");
   if (!actor || !(await orderExists(String(req.params.id), res))) return;
   const records = await getConfirmationRecords(await getMongoDb()).find({ orderRecordId: String(req.params.id) }).toArray();
   res.json(records.map((record) => {
-    const latestVersionNumber = Math.max(
-      0,
-      ...record.pdfVersions.map((file, index) => file.versionNumber ?? index + 1),
-      ...record.excelVersions.map((file, index) => file.versionNumber ?? index + 1),
-    );
+    const latestVersionNumber = latestActiveConfirmationRevisionNumber(record);
     const linkedVersionNumber = record.linkedVersionNumber ?? latestVersionNumber;
     return {
       recordId: record._id,
@@ -1196,7 +1571,8 @@ router.post("/orders/:id/confirmation-records/:recordId/keep-current", async (re
   const records = getConfirmationRecords(await getMongoDb());
   const record = await records.findOne({ _id: String(req.params.recordId), orderRecordId: String(req.params.id) });
   if (!record) { res.status(404).json({ error: "Linked confirmation record not found." }); return; }
-  const latestVersionNumber = Math.max(0, ...record.pdfVersions.map((file, index) => file.versionNumber ?? index + 1), ...record.excelVersions.map((file, index) => file.versionNumber ?? index + 1));
+  const latestVersionNumber = latestActiveConfirmationRevisionNumber(record);
+  if (!latestVersionNumber) { res.status(409).json({ error: "This confirmation has no active file version." }); return; }
   await records.updateOne({ _id: record._id }, { $set: { reviewedVersionNumber: latestVersionNumber, updatedAt: new Date() } });
   res.json({ confirmationId: record.confirmationId, orderRecordId: String(req.params.id), filesAttached: 0, linkedVersionNumber: record.linkedVersionNumber ?? latestVersionNumber });
 });
@@ -1210,22 +1586,25 @@ router.post("/orders/:id/confirmation-records/:recordId/attach", async (req, res
   if (!record) { res.status(404).json({ error: "Confirmation record not found." }); return; }
   if (record.orderRecordId && record.orderRecordId !== String(req.params.id)) { res.status(409).json({ error: "This confirmation is already attached to another order." }); return; }
   const orderRecordId = String(req.params.id);
-  const latestVersionNumber = Math.max(
-    0,
-    ...record.pdfVersions.map((file, index) => file.versionNumber ?? index + 1),
-    ...record.excelVersions.map((file, index) => file.versionNumber ?? index + 1),
-  );
-  if (!latestVersionNumber) { res.status(400).json({ error: "Upload a confirmation file before linking it to an order." }); return; }
+  const latestVersionNumber = latestActiveConfirmationRevisionNumber(record);
+  if (!latestVersionNumber) { res.status(400).json({ error: "Upload an active confirmation file before linking it to an order." }); return; }
   const orderDocuments = getOrderDocumentMetadata(db);
   const now = new Date();
   const latestFile = <T extends { versionNumber?: number }>(versions: T[]) =>
     versions.reduce<{ file: T; versionNumber: number } | null>((latest, file, index) => {
       const versionNumber = file.versionNumber ?? index + 1;
+      if (confirmationRevisionIsDeleted(record, versionNumber)) return latest;
       return !latest || versionNumber >= latest.versionNumber ? { file, versionNumber } : latest;
     }, null)?.file ?? null;
   const latestPdf = latestFile(record.pdfVersions);
   const latestExcel = latestFile(record.excelVersions);
-  let excelConfirmationInfo = record.excelConfirmationInfo ?? null;
+  const latestExcelVersionNumber = latestExcel
+    ? latestExcel.versionNumber ?? record.excelVersions.findIndex((file) => file === latestExcel) + 1
+    : null;
+  const excelInfoMatchesLatest = latestExcelVersionNumber !== null
+    && (record.excelConfirmationVersion === latestExcelVersionNumber
+      || (record.excelConfirmationVersion == null && Boolean(record.excelConfirmationInfo)));
+  let excelConfirmationInfo = excelInfoMatchesLatest ? record.excelConfirmationInfo ?? null : null;
   if (latestExcel && !excelConfirmationInfo) {
     const excelPath = resolveProjectUploadPath(latestExcel.storagePath);
     if (!excelPath) {
@@ -1234,7 +1613,7 @@ router.post("/orders/:id/confirmation-records/:recordId/attach", async (req, res
     }
     try {
       excelConfirmationInfo = await extractConfirmationInfo(await readFile(excelPath), latestExcel.filename);
-      await records.updateOne({ _id: record._id }, { $set: { excelConfirmationInfo, updatedAt: now } });
+      await records.updateOne({ _id: record._id }, { $set: { excelConfirmationInfo, excelConfirmationVersion: latestExcelVersionNumber, updatedAt: now } });
     } catch (error) {
       req.log.warn({ err: error, recordId: record._id }, "Could not extract the linked confirmation workbook");
       res.status(409).json({ error: "The linked confirmation workbook could not be read. Re-upload its Excel file, then link it to the order again." });
@@ -1247,7 +1626,7 @@ router.post("/orders/:id/confirmation-records/:recordId/attach", async (req, res
   ];
   for (const { file, kind } of files) {
     const confirmationInfo = kind === "excel" ? excelConfirmationInfo : null;
-    const existing = await orderDocuments.findOne({ orderRecordId, confirmationRecordId: record._id, confirmationFileKind: kind, archivedAt: { $exists: false } } as any);
+    const existing = await orderDocuments.findOne({ orderRecordId, confirmationRecordId: record._id, confirmationFileKind: kind, confirmationVersion: file.versionNumber ?? latestVersionNumber, archivedAt: { $exists: false } } as any);
     const values = {
       filename: file.filename, category: "confirmation", confirmationFileKind: kind, confirmationVersion: file.versionNumber ?? latestVersionNumber,
       contentType: file.contentType, sizeBytes: file.sizeBytes, storagePath: file.storagePath, uploadedBy: actor.id, uploadedAt: now, confirmationInfo,

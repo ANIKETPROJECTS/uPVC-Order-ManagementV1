@@ -1929,6 +1929,10 @@ export interface ConfirmationRecordRevision {
   uploadedBy: string;
   pdfFilename?: string;
   excelFilename?: string;
+  /** @nullable */
+  deletedAt?: string | null;
+  /** @nullable */
+  deletedBy?: string | null;
 }
 
 export type ClientConfirmationStatus = typeof ClientConfirmationStatus[keyof typeof ClientConfirmationStatus];
@@ -1970,6 +1974,11 @@ export interface ConfirmationRecord {
   pdfVersions: ConfirmationRecordFileVersion[];
   excelVersions: ConfirmationRecordFileVersion[];
   excelConfirmationInfo: ConfirmationInfo | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  excelConfirmationVersion: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -1983,6 +1992,48 @@ export interface ConfirmationRecordInput {
   location: string;
   quotationId?: string;
   measurementSheetId?: string;
+}
+
+export interface ConfirmationRecordUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 160
+     */
+  clientName: string;
+  /**
+     * @minLength 1
+     * @maxLength 160
+     */
+  location: string;
+  /** @nullable */
+  quotationRecordId: string | null;
+  /** @nullable */
+  measurementRecordId: string | null;
+  /** @nullable */
+  orderRecordId: string | null;
+  clientDecisionStatus: ClientConfirmationStatus | null;
+  /**
+     * @maxLength 2000
+     * @nullable
+     */
+  clientDecisionNote: string | null;
+}
+
+export interface ConfirmationRecordDeleteResponse {
+  confirmationId: string;
+  orderId: string;
+  /** @minimum 0 */
+  filesPreserved: number;
+  deletedAt: string;
+}
+
+export interface ConfirmationRecordVersionDeleteResponse {
+  recordId: string;
+  /** @minimum 1 */
+  versionNumber: number;
+  deletedAt: string;
+  deletedBy: string;
+  orderDocumentCopyPreserved: boolean;
 }
 
 export type ConfirmationRecordLinkOptionsMeasurementsItem = {

@@ -44,12 +44,15 @@ import type {
   ClientUpdate,
   ConfirmQrPrintJobInput,
   ConfirmationRecord,
+  ConfirmationRecordDeleteResponse,
   ConfirmationRecordFileUpload,
   ConfirmationRecordInput,
   ConfirmationRecordLinkInput,
   ConfirmationRecordLinkOptions,
   ConfirmationRecordLinks,
   ConfirmationRecordList,
+  ConfirmationRecordUpdate,
+  ConfirmationRecordVersionDeleteResponse,
   ConfirmationReextractInput,
   CreateOrderGrievance,
   Dashboard,
@@ -13548,6 +13551,169 @@ export const useCreateConfirmationRecord = <TError = ErrorType<unknown>,
       return useMutation(getCreateConfirmationRecordMutationOptions(options));
     }
 
+export const getUpdateConfirmationRecordUrl = (recordId: string,) => {
+
+
+
+
+  return `/api/confirmation-records/${recordId}`
+}
+
+/**
+ * @summary Edit a confirmation record and its linked records
+ */
+export const updateConfirmationRecord = async (recordId: string,
+    confirmationRecordUpdate: ConfirmationRecordUpdate, options?: Parameters<typeof customFetch>[1]): Promise<ConfirmationRecord> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ConfirmationRecord>(getUpdateConfirmationRecordUrl(recordId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(confirmationRecordUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateConfirmationRecordMutationKey = () => ['updateConfirmationRecord'] as const;
+
+export const getUpdateConfirmationRecordMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecord>>, TError,UpdateConfirmationRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecord>>, TError,UpdateConfirmationRecordMutationVariables, TContext> => {
+
+const mutationKey = getUpdateConfirmationRecordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateConfirmationRecord>>, UpdateConfirmationRecordMutationVariables> = (props) => {
+          const {recordId,data} = props ?? {};
+
+          return  updateConfirmationRecord(recordId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateConfirmationRecordMutationResult = NonNullable<Awaited<ReturnType<typeof updateConfirmationRecord>>>
+    export type UpdateConfirmationRecordMutationBody = BodyType<ConfirmationRecordUpdate>
+    export type UpdateConfirmationRecordMutationError = ErrorType<void>
+    export type UpdateConfirmationRecordMutationVariables = {recordId: string;data: BodyType<ConfirmationRecordUpdate>}
+
+    /**
+ * @summary Edit a confirmation record and its linked records
+ */
+export const useUpdateConfirmationRecord = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateConfirmationRecord>>, TError,UpdateConfirmationRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateConfirmationRecord>>,
+        TError,
+        UpdateConfirmationRecordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateConfirmationRecordMutationOptions(options));
+    }
+
+export const getDeleteConfirmationRecordUrl = (recordId: string,) => {
+
+
+
+
+  return `/api/confirmation-records/${recordId}`
+}
+
+/**
+ * @summary Delete a confirmation while preserving its files in order documents
+ */
+export const deleteConfirmationRecord = async (recordId: string, options?: Parameters<typeof customFetch>[1]): Promise<ConfirmationRecordDeleteResponse> => {
+
+  return customFetch<ConfirmationRecordDeleteResponse>(getDeleteConfirmationRecordUrl(recordId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteConfirmationRecordMutationKey = () => ['deleteConfirmationRecord'] as const;
+
+export const getDeleteConfirmationRecordMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecord>>, TError,DeleteConfirmationRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecord>>, TError,DeleteConfirmationRecordMutationVariables, TContext> => {
+
+const mutationKey = getDeleteConfirmationRecordMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteConfirmationRecord>>, DeleteConfirmationRecordMutationVariables> = (props) => {
+          const {recordId} = props ?? {};
+
+          return  deleteConfirmationRecord(recordId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteConfirmationRecordMutationResult = NonNullable<Awaited<ReturnType<typeof deleteConfirmationRecord>>>
+
+    export type DeleteConfirmationRecordMutationError = ErrorType<void>
+    export type DeleteConfirmationRecordMutationVariables = {recordId: string}
+
+    /**
+ * @summary Delete a confirmation while preserving its files in order documents
+ */
+export const useDeleteConfirmationRecord = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecord>>, TError,DeleteConfirmationRecordMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteConfirmationRecord>>,
+        TError,
+        DeleteConfirmationRecordMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteConfirmationRecordMutationOptions(options));
+    }
+
 export const getListConfirmationRecordLinkOptionsUrl = () => {
 
 
@@ -13982,6 +14148,82 @@ export function useDownloadConfirmationRecordFile<TData = Awaited<ReturnType<typ
 
 
 
+
+export const getDeleteConfirmationRecordVersionUrl = (recordId: string,
+    version: number,) => {
+
+
+
+
+  return `/api/confirmation-records/${recordId}/versions/${version}`
+}
+
+/**
+ * @summary Remove a file revision from active confirmation files while retaining its history
+ */
+export const deleteConfirmationRecordVersion = async (recordId: string,
+    version: number, options?: Parameters<typeof customFetch>[1]): Promise<ConfirmationRecordVersionDeleteResponse> => {
+
+  return customFetch<ConfirmationRecordVersionDeleteResponse>(getDeleteConfirmationRecordVersionUrl(recordId,version),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteConfirmationRecordVersionMutationKey = () => ['deleteConfirmationRecordVersion'] as const;
+
+export const getDeleteConfirmationRecordVersionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>, TError,DeleteConfirmationRecordVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>, TError,DeleteConfirmationRecordVersionMutationVariables, TContext> => {
+
+const mutationKey = getDeleteConfirmationRecordVersionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>, DeleteConfirmationRecordVersionMutationVariables> = (props) => {
+          const {recordId,version} = props ?? {};
+
+          return  deleteConfirmationRecordVersion(recordId,version,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteConfirmationRecordVersionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>>
+
+    export type DeleteConfirmationRecordVersionMutationError = ErrorType<void>
+    export type DeleteConfirmationRecordVersionMutationVariables = {recordId: string;version: number}
+
+    /**
+ * @summary Remove a file revision from active confirmation files while retaining its history
+ */
+export const useDeleteConfirmationRecordVersion = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>, TError,DeleteConfirmationRecordVersionMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteConfirmationRecordVersion>>,
+        TError,
+        DeleteConfirmationRecordVersionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteConfirmationRecordVersionMutationOptions(options));
+    }
 
 export const getAttachConfirmationRecordToOrderUrl = (id: string,
     recordId: string,) => {

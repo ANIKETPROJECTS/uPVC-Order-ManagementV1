@@ -40,6 +40,11 @@ export interface ConfirmationRecord {
   pdfVersions: ConfirmationRecordFileVersion[];
   excelVersions: ConfirmationRecordFileVersion[];
   excelConfirmationInfo: ConfirmationInfo | null;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  excelConfirmationVersion: number | null;
   createdAt: Date;
   updatedAt: Date;
 }

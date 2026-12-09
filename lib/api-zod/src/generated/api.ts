@@ -7158,6 +7158,7 @@ export const listConfirmationRecordsResponseExcelConfirmationInfoOneWindowsItemM
 
 
 
+
 export const ListConfirmationRecordsResponseItem = zod.object({
   "_id": zod.string(),
   "confirmationId": zod.string(),
@@ -7176,7 +7177,9 @@ export const ListConfirmationRecordsResponseItem = zod.object({
   "createdAt": zod.coerce.date(),
   "uploadedBy": zod.string(),
   "pdfFilename": zod.string().optional(),
-  "excelFilename": zod.string().optional()
+  "excelFilename": zod.string().optional(),
+  "deletedAt": zod.coerce.date().nullish(),
+  "deletedBy": zod.string().nullish()
 })),
   "clientDecisionStatus": zod.union([zod.enum(['approved_by_client', 'rejected_by_client', 'revision_requested_by_client']),zod.null()]),
   "clientDecisionNote": zod.string().nullable(),
@@ -7251,6 +7254,7 @@ export const ListConfirmationRecordsResponseItem = zod.object({
   "rawText": zod.string(),
   "error": zod.string().nullable()
 }),zod.null()]),
+  "excelConfirmationVersion": zod.number().int().min(1).nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
@@ -7282,6 +7286,7 @@ export const createConfirmationRecordResponseExcelConfirmationInfoOneWindowsItem
 
 
 
+
 export const CreateConfirmationRecordResponse = zod.object({
   "_id": zod.string(),
   "confirmationId": zod.string(),
@@ -7300,7 +7305,9 @@ export const CreateConfirmationRecordResponse = zod.object({
   "createdAt": zod.coerce.date(),
   "uploadedBy": zod.string(),
   "pdfFilename": zod.string().optional(),
-  "excelFilename": zod.string().optional()
+  "excelFilename": zod.string().optional(),
+  "deletedAt": zod.coerce.date().nullish(),
+  "deletedBy": zod.string().nullish()
 })),
   "clientDecisionStatus": zod.union([zod.enum(['approved_by_client', 'rejected_by_client', 'revision_requested_by_client']),zod.null()]),
   "clientDecisionNote": zod.string().nullable(),
@@ -7375,8 +7382,166 @@ export const CreateConfirmationRecordResponse = zod.object({
   "rawText": zod.string(),
   "error": zod.string().nullable()
 }),zod.null()]),
+  "excelConfirmationVersion": zod.number().int().min(1).nullable(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Edit a confirmation record and its linked records
+ */
+export const UpdateConfirmationRecordParams = zod.object({
+  "recordId": zod.coerce.string()
+})
+
+export const updateConfirmationRecordBodyClientNameMax = 160;
+
+export const updateConfirmationRecordBodyLocationMax = 160;
+
+export const updateConfirmationRecordBodyClientDecisionNoteMax = 2000;
+
+
+
+export const UpdateConfirmationRecordBody = zod.object({
+  "clientName": zod.string().min(1).max(updateConfirmationRecordBodyClientNameMax),
+  "location": zod.string().min(1).max(updateConfirmationRecordBodyLocationMax),
+  "quotationRecordId": zod.string().nullable(),
+  "measurementRecordId": zod.string().nullable(),
+  "orderRecordId": zod.string().nullable(),
+  "clientDecisionStatus": zod.union([zod.enum(['approved_by_client', 'rejected_by_client', 'revision_requested_by_client']),zod.null()]),
+  "clientDecisionNote": zod.string().max(updateConfirmationRecordBodyClientDecisionNoteMax).nullable()
+})
+
+
+
+
+export const updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemTrackCountMin = 0;
+
+export const updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemGlassShutterCountMin = 0;
+
+export const updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemMeshShutterCountMin = 0;
+
+
+
+
+export const UpdateConfirmationRecordResponse = zod.object({
+  "_id": zod.string(),
+  "confirmationId": zod.string(),
+  "clientName": zod.string(),
+  "location": zod.string(),
+  "quotationId": zod.string().nullable(),
+  "quotationRecordId": zod.string().nullable(),
+  "measurementSheetId": zod.string().nullable(),
+  "measurementRecordId": zod.string().nullable(),
+  "orderRecordId": zod.string().nullable(),
+  "orderId": zod.string().nullable(),
+  "linkedVersionNumber": zod.number().int().nullable(),
+  "versionHistory": zod.array(zod.object({
+  "versionNumber": zod.number().int().min(1),
+  "reason": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "uploadedBy": zod.string(),
+  "pdfFilename": zod.string().optional(),
+  "excelFilename": zod.string().optional(),
+  "deletedAt": zod.coerce.date().nullish(),
+  "deletedBy": zod.string().nullish()
+})),
+  "clientDecisionStatus": zod.union([zod.enum(['approved_by_client', 'rejected_by_client', 'revision_requested_by_client']),zod.null()]),
+  "clientDecisionNote": zod.string().nullable(),
+  "clientDecisionUpdatedAt": zod.coerce.date().nullable(),
+  "clientDecisionUpdatedBy": zod.string().nullable(),
+  "pdfVersions": zod.array(zod.object({
+  "versionNumber": zod.number().int().min(1),
+  "reason": zod.string(),
+  "filename": zod.string(),
+  "contentType": zod.string(),
+  "sizeBytes": zod.number().int(),
+  "storagePath": zod.string(),
+  "uploadedBy": zod.string(),
+  "uploadedAt": zod.coerce.date()
+})),
+  "excelVersions": zod.array(zod.object({
+  "versionNumber": zod.number().int().min(1),
+  "reason": zod.string(),
+  "filename": zod.string(),
+  "contentType": zod.string(),
+  "sizeBytes": zod.number().int(),
+  "storagePath": zod.string(),
+  "uploadedBy": zod.string(),
+  "uploadedAt": zod.coerce.date()
+})),
+  "excelConfirmationInfo": zod.union([zod.object({
+  "status": zod.enum(['extracted', 'no_text', 'unsupported', 'failed']),
+  "method": zod.enum(['pdf_text', 'ocr', 'none']),
+  "extractedAt": zod.coerce.date(),
+  "sections": zod.array(zod.object({
+  "title": zod.string(),
+  "fields": zod.array(zod.object({
+  "label": zod.string(),
+  "value": zod.string()
+}))
+})),
+  "windows": zod.array(zod.object({
+  "windowNo": zod.string(),
+  "location": zod.string(),
+  "width": zod.string(),
+  "height": zod.string(),
+  "area": zod.string(),
+  "quantity": zod.string(),
+  "windowType": zod.string(),
+  "trackCount": zod.number().int().min(updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemTrackCountMin).nullish(),
+  "glassShutterCount": zod.number().int().min(updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemGlassShutterCountMin).nullish(),
+  "meshShutterCount": zod.number().int().min(updateConfirmationRecordResponseExcelConfirmationInfoOneWindowsItemMeshShutterCountMin).nullish(),
+  "glass": zod.string(),
+  "lockType": zod.string(),
+  "profile": zod.string(),
+  "mesh": zod.string(),
+  "originalCells": zod.array(zod.object({
+  "columnLabel": zod.string(),
+  "text": zod.string(),
+  "page": zod.number().int().nullable(),
+  "rowPosition": zod.number()
+})).optional(),
+  "page": zod.number().int().nullish(),
+  "rowPosition": zod.number().optional(),
+  "warnings": zod.array(zod.string()).optional(),
+  "confidence": zod.number().optional()
+})),
+  "columns": zod.array(zod.string()).optional(),
+  "checksum": zod.object({
+  "rowsFound": zod.number().int(),
+  "quantity": zod.number(),
+  "calculatedAreaSqFt": zod.number(),
+  "documentAreaSqFt": zod.number().nullable(),
+  "matches": zod.boolean().nullable()
+}).optional(),
+  "terms": zod.array(zod.string()),
+  "rawText": zod.string(),
+  "error": zod.string().nullable()
+}),zod.null()]),
+  "excelConfirmationVersion": zod.number().int().min(1).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Delete a confirmation while preserving its files in order documents
+ */
+export const DeleteConfirmationRecordParams = zod.object({
+  "recordId": zod.coerce.string()
+})
+
+export const deleteConfirmationRecordResponseFilesPreservedMin = 0;
+
+
+
+export const DeleteConfirmationRecordResponse = zod.object({
+  "confirmationId": zod.string(),
+  "orderId": zod.string(),
+  "filesPreserved": zod.number().int().min(deleteConfirmationRecordResponseFilesPreservedMin),
+  "deletedAt": zod.coerce.date()
 })
 
 
@@ -7546,6 +7711,29 @@ export const DownloadConfirmationRecordFileParams = zod.object({
 })
 
 export const DownloadConfirmationRecordFileResponse = zod.unknown()
+
+
+/**
+ * @summary Remove a file revision from active confirmation files while retaining its history
+ */
+
+
+
+export const DeleteConfirmationRecordVersionParams = zod.object({
+  "recordId": zod.coerce.string(),
+  "version": zod.coerce.number().int().min(1)
+})
+
+
+
+
+export const DeleteConfirmationRecordVersionResponse = zod.object({
+  "recordId": zod.string(),
+  "versionNumber": zod.number().int().min(1),
+  "deletedAt": zod.coerce.date(),
+  "deletedBy": zod.string(),
+  "orderDocumentCopyPreserved": zod.boolean()
+})
 
 
 /**

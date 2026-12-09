@@ -3640,6 +3640,40 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ConfirmationRecord" }
+  /confirmation-records/{recordId}:
+    patch:
+      operationId: updateConfirmationRecord
+      tags: [orders]
+      summary: Edit a confirmation record and its linked records
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmationRecordUpdate" }
+      responses:
+        "200":
+          description: Updated confirmation record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmationRecord" }
+        "400": { description: Invalid record fields or linked targets }
+        "404": { description: Confirmation record not found }
+    delete:
+      operationId: deleteConfirmationRecord
+      tags: [orders]
+      summary: Delete a confirmation while preserving its files in order documents
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Confirmation removed and files retained in linked order documents
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmationRecordDeleteResponse" }
+        "404": { description: Confirmation record not found }
+        "409": { description: Confirmation must be linked to an order before deletion }
   /confirmation-records/link-options:
     get:
       operationId: listConfirmationRecordLinkOptions
@@ -3728,6 +3762,22 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, format: binary }
+  /confirmation-records/{recordId}/versions/{version}:
+    delete:
+      operationId: deleteConfirmationRecordVersion
+      tags: [orders]
+      summary: Remove a file revision from active confirmation files while retaining its history
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+        - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Revision removed from active confirmation files
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConfirmationRecordVersionDeleteResponse" }
+        "404": { description: Confirmation or file version not found }
+        "409": { description: File version is already removed }
   /orders/{id}/confirmation-records/{recordId}/attach:
     post:
       operationId: attachConfirmationRecordToOrder
@@ -6378,6 +6428,8 @@ components:
         uploadedBy: { type: string }
         pdfFilename: { type: string }
         excelFilename: { type: string }
+        deletedAt: { type: ["string", "null"], format: date-time }
+        deletedBy: { type: ["string", "null"] }
       required: [versionNumber, reason, createdAt, uploadedBy]
     ConfirmationRecord:
       type: object
@@ -6413,9 +6465,10 @@ components:
           anyOf:
             - $ref: "#/components/schemas/ConfirmationInfo"
             - type: "null"
+        excelConfirmationVersion: { type: ["integer", "null"], minimum: 1 }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
-      required: [_id, confirmationId, clientName, location, quotationId, quotationRecordId, measurementSheetId, measurementRecordId, orderRecordId, orderId, linkedVersionNumber, versionHistory, clientDecisionStatus, clientDecisionNote, clientDecisionUpdatedAt, clientDecisionUpdatedBy, pdfVersions, excelVersions, excelConfirmationInfo, createdAt, updatedAt]
+      required: [_id, confirmationId, clientName, location, quotationId, quotationRecordId, measurementSheetId, measurementRecordId, orderRecordId, orderId, linkedVersionNumber, versionHistory, clientDecisionStatus, clientDecisionNote, clientDecisionUpdatedAt, clientDecisionUpdatedBy, pdfVersions, excelVersions, excelConfirmationInfo, excelConfirmationVersion, createdAt, updatedAt]
     ConfirmationRecordList:
       type: array
       items: { $ref: "#/components/schemas/ConfirmationRecord" }
@@ -6427,6 +6480,37 @@ components:
         quotationId: { type: string }
         measurementSheetId: { type: string }
       required: [clientName, location]
+    ConfirmationRecordUpdate:
+      type: object
+      properties:
+        clientName: { type: string, minLength: 1, maxLength: 160 }
+        location: { type: string, minLength: 1, maxLength: 160 }
+        quotationRecordId: { type: ["string", "null"] }
+        measurementRecordId: { type: ["string", "null"] }
+        orderRecordId: { type: ["string", "null"] }
+        clientDecisionStatus:
+          anyOf:
+            - $ref: "#/components/schemas/ClientConfirmationStatus"
+            - type: "null"
+        clientDecisionNote: { type: ["string", "null"], maxLength: 2000 }
+      required: [clientName, location, quotationRecordId, measurementRecordId, orderRecordId, clientDecisionStatus, clientDecisionNote]
+    ConfirmationRecordDeleteResponse:
+      type: object
+      properties:
+        confirmationId: { type: string }
+        orderId: { type: string }
+        filesPreserved: { type: integer, minimum: 0 }
+        deletedAt: { type: string, format: date-time }
+      required: [confirmationId, orderId, filesPreserved, deletedAt]
+    ConfirmationRecordVersionDeleteResponse:
+      type: object
+      properties:
+        recordId: { type: string }
+        versionNumber: { type: integer, minimum: 1 }
+        deletedAt: { type: string, format: date-time }
+        deletedBy: { type: string }
+        orderDocumentCopyPreserved: { type: boolean }
+      required: [recordId, versionNumber, deletedAt, deletedBy, orderDocumentCopyPreserved]
     ConfirmationRecordLinkOptions:
       type: object
       properties:

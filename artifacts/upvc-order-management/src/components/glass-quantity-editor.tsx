@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, LoaderCircle, Save } from 'lucide-react';
+import { Check, LoaderCircle, Save, Trash2 } from 'lucide-react';
 import type { GlassTrackingItem } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 
@@ -19,12 +19,14 @@ export function GlassQuantityEditor({
   canEdit,
   isSaving,
   onSave,
+  onDeleteItem,
 }: {
   orderId: string;
   items: GlassTrackingItem[];
   canEdit: boolean;
   isSaving: boolean;
   onSave: (items: QuantityUpdate) => void;
+  onDeleteItem: (item: GlassTrackingItem) => void;
 }) {
   const [draft, setDraft] = useState<ItemDraft>(() => makeDraft(items));
   useEffect(() => setDraft(makeDraft(items)), [items]);
@@ -131,6 +133,7 @@ export function GlassQuantityEditor({
           <th className="px-4 py-2.5 text-right">Ordered</th>
           <th className="px-4 py-2.5 text-right">Received</th>
           <th className="px-4 py-2.5 text-right">Broken</th>
+          {canEdit && <th className="px-4 py-2.5 text-right">Actions</th>}
         </tr></thead>
         <tbody>{items.map((item) => <tr key={item.id} className="glass-spec-row border-b border-border/50 last:border-0">
           <td className="px-4 py-3">
@@ -166,6 +169,18 @@ export function GlassQuantityEditor({
               data-testid={`input-glass-broken-${item.id}`}
             /> : <span className="font-mono">{item.broken}</span>}
           </td>
+          {canEdit && <td className="px-4 py-2.5 text-right">
+            <button
+              type="button"
+              onClick={() => onDeleteItem(item)}
+              disabled={isSaving}
+              aria-label={`Delete window ${item.windowNo}, ${item.glassType}, from ${orderId}`}
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-destructive/30 px-2 text-[10px] font-semibold text-destructive transition hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
+              data-testid={`button-delete-glass-window-${item.id}`}
+            >
+              <Trash2 size={12} /> Delete
+            </button>
+          </td>}
         </tr>)}</tbody>
       </table>
     </div>

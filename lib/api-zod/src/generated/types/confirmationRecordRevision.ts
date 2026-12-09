@@ -14,4 +14,8 @@ export interface ConfirmationRecordRevision {
   uploadedBy: string;
   pdfFilename?: string;
   excelFilename?: string;
+  /** @nullable */
+  deletedAt?: Date | null;
+  /** @nullable */
+  deletedBy?: string | null;
 }

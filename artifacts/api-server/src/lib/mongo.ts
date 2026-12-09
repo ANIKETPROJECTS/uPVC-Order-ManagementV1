@@ -434,6 +434,8 @@ export interface ConfirmationRecordRevision {
   uploadedBy: string;
   pdfFilename?: string | null;
   excelFilename?: string | null;
+  deletedAt?: Date | null;
+  deletedBy?: string | null;
 }
 export interface ConfirmationRecordDocument {
   _id: string;
@@ -455,6 +457,7 @@ export interface ConfirmationRecordDocument {
   pdfVersions: ConfirmationRecordFileVersion[];
   excelVersions: ConfirmationRecordFileVersion[];
   excelConfirmationInfo: import("./confirmation-extraction").ConfirmationInfo | null;
+  excelConfirmationVersion?: number | null;
   createdAt: Date;
   updatedAt: Date;
 }
