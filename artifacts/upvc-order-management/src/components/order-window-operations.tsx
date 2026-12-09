@@ -95,12 +95,20 @@ export function PieceQrLabelSheet({ order, windows }: { order: Order; windows: O
         <CardContent id="piece-qr-print-sheet" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {labels.map(({ row, name, piece }) => (
             <div key={piece.id} className="piece-qr-label flex flex-col items-center gap-1 border border-border p-2 text-center">
-              <QRCodeCanvas value={`FRAMEWISE_PIECE:${order.id}:${row.id}:${piece.id}`} size={96} includeMargin />
+              <QRCodeSVG
+                value={`FRAMEWISE_PIECE:${order.id}:${row.id}:${piece.id}`}
+                size={512}
+                level="M"
+                includeMargin
+                className="h-24 w-24"
+                style={{ shapeRendering: 'crispEdges' }}
+                aria-label={`QR label for ${row.windowNo} ${name} ${piece.pieceNo}`}
+              />
               <strong className="text-xs">{order.clientType === 'Project' ? piece.id : `${order.orderId} · ${row.windowNo}`}</strong>
               <span className="text-[10px]">{name} {piece.pieceNo} · {piece.status === 'ready' ? 'Ready' : 'Pending'}</span>
             </div>
           ))}
-          <style>{`@media print { body * { visibility:hidden!important } #piece-qr-print-sheet,#piece-qr-print-sheet * { visibility:visible!important } #piece-qr-print-sheet { display:grid!important; position:absolute; inset:0; padding:10mm } .piece-qr-label { break-inside:avoid } }`}</style>
+          <style>{`@media print { body * { visibility:hidden!important } #piece-qr-print-sheet,#piece-qr-print-sheet * { visibility:visible!important } #piece-qr-print-sheet { display:grid!important; position:absolute; inset:0; padding:10mm } .piece-qr-label { break-inside:avoid } #piece-qr-print-sheet .piece-qr-label svg { width:30mm!important; height:30mm!important; shape-rendering:crispEdges } }`}</style>
         </CardContent>
       )}
     </Card>
