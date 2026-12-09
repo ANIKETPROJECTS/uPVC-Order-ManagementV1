@@ -5695,7 +5695,8 @@ export const uploadMeasurementVersionHeaderXMeasurementSheetNameMax = 1440;
 
 
 export const UploadMeasurementVersionHeader = zod.object({
-  "X-Measurement-Sheet-Name": zod.string().max(uploadMeasurementVersionHeaderXMeasurementSheetNameMax).optional().describe('Optional UTF-8 sheet name encoded with encodeURIComponent')
+  "X-Measurement-Sheet-Name": zod.string().max(uploadMeasurementVersionHeaderXMeasurementSheetNameMax).optional().describe('Optional UTF-8 sheet name encoded with encodeURIComponent'),
+  "X-Measurement-Type": zod.enum(['quotation', 'final']).optional().describe('Type of measurement represented by this uploaded version')
 })
 
 export const uploadMeasurementVersionResponseNameMax = 160;

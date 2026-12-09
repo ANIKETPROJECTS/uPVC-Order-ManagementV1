@@ -2882,6 +2882,13 @@ paths:
           schema:
             type: string
             maxLength: 1440
+        - name: X-Measurement-Type
+          in: header
+          required: false
+          description: Type of measurement represented by this uploaded version
+          schema:
+            type: string
+            enum: [quotation, final]
       requestBody:
         required: true
         content:

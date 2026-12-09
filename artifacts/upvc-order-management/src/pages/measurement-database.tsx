@@ -50,12 +50,14 @@ type MeasurementEdit = {
   linkQuotationSubmissionId: string | null;
   quotationLabel: string;
 };
-type MeasurementSheetDraft = { id: number; file: File; name: string };
+type MeasurementType = 'quotation' | 'final';
+type MeasurementSheetDraft = { id: number; file: File; name: string; measurementType: MeasurementType | null };
 let nextMeasurementSheetDraftId = 0;
 const measurementSheetDraft = (file: File, name = ''): MeasurementSheetDraft => ({
   id: ++nextMeasurementSheetDraftId,
   file,
   name,
+  measurementType: null,
 });
 const acceptedExtensions = ['pdf', 'xlsx', 'csv'];
 const lastUpdatedLabel = (value: string) => new Intl.DateTimeFormat('en-GB', {
@@ -93,9 +95,12 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
   const update = useUpdateMeasurementRecord();
   const deleteRecord = useDeleteMeasurementRecord();
   const upload = useMutation({
-    mutationFn: ({ recordId, file, name }: { recordId: string; file: File; name: string }) =>
+    mutationFn: ({ recordId, file, name, measurementType }: { recordId: string; file: File; name: string; measurementType: MeasurementType | null }) =>
       uploadMeasurementVersion(recordId, encodeURIComponent(file.name), file, {
-        headers: name.trim() ? { 'X-Measurement-Sheet-Name': encodeURIComponent(name.trim()) } : undefined,
+        headers: {
+          ...(name.trim() ? { 'X-Measurement-Sheet-Name': encodeURIComponent(name.trim()) } : {}),
+          ...(measurementType ? { 'X-Measurement-Type': measurementType } : {}),
+        },
       }),
   });
   const [clientName, setClientName] = useState('');
@@ -179,7 +184,7 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
     try {
       for (const draft of drafts) {
         try {
-          await upload.mutateAsync({ recordId, file: draft.file, name: draft.name.trim() });
+          await upload.mutateAsync({ recordId, file: draft.file, name: draft.name.trim(), measurementType: draft.measurementType });
           uploaded += 1;
         } catch {
           failed.push(draft);
@@ -210,6 +215,14 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
       return;
     }
     if (initialFiles.some((draft) => !validateFile(draft.file))) return;
+    if (initialFiles.some((draft) => !draft.measurementType)) {
+      toast({
+        title: 'Choose a measurement type for each file',
+        description: 'Select Final measurement or Quotation measurement before creating the record.',
+        variant: 'destructive',
+      });
+      return;
+    }
     const sheetsToUpload = initialFiles;
     create.mutate({ data: { clientName: clientName.trim(), location: location.trim() || null, orderRecordId: orderRecordId || null } }, {
       onSuccess: async (record) => {
@@ -352,7 +365,7 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
         </section>
 
         {canEdit && <Card className="border-border/80" data-testid="card-new-measurement-record">
-          <CardHeader className="border-b border-border/70 pb-4"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">New client file</p><CardTitle className="mt-1 font-display text-lg">Create measurement record</CardTitle><p className="text-xs text-muted-foreground">Initial sheets are optional. Select several files and give each an optional name; you can add more versions later.</p></CardHeader>
+           <CardHeader className="border-b border-border/70 pb-4"><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">New client file</p><CardTitle className="mt-1 font-display text-lg">Create measurement record</CardTitle><p className="text-xs text-muted-foreground">Initial sheets are optional. Choose a type for each file; you can add more versions later.</p></CardHeader>
           <CardContent className="p-5">
             <form className="grid gap-4 lg:grid-cols-[1fr_1fr_1.2fr_1.3fr_auto]" onSubmit={createRecord} data-testid="form-new-measurement-record">
               <label className="space-y-1.5 text-xs font-semibold">Client name<Input value={clientName} onChange={(event) => setClientName(event.target.value)} maxLength={160} disabled={create.isPending || uploadingBatch} required placeholder="Client or company" data-testid="input-measurement-client-name" /></label>
@@ -364,9 +377,17 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
               }} /></label>
               <div className="flex items-end"><Button type="submit" disabled={create.isPending || uploadingBatch || upload.isPending} className="w-full lg:w-auto" data-testid="button-create-measurement-record"><Plus size={15} /> {create.isPending ? 'Creating…' : uploadingBatch ? 'Uploading sheets…' : 'Create record'}</Button></div>
               {initialFiles.length > 0 && <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-3 lg:col-span-full" data-testid="list-initial-measurement-sheets">
-                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Files to attach</p>
-                {initialFiles.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] sm:items-center" data-testid={`row-initial-measurement-sheet-${draft.id}`}>
+                 <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Files to attach · choose a type for each file</p>
+                 {initialFiles.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,.7fr)_minmax(12rem,.8fr)_auto] sm:items-center" data-testid={`row-initial-measurement-sheet-${draft.id}`}>
                   <div className="min-w-0"><p className="truncate text-xs font-semibold">{draft.file.name}</p><p className="text-[10px] text-muted-foreground">{sizeLabel(draft.file.size)}</p></div>
+                   <Select value={draft.measurementType || 'none'} onValueChange={(value) => setInitialFiles((current) => current.map((item) => item.id === draft.id ? { ...item, measurementType: value === 'none' ? null : value as MeasurementType } : item))} disabled={create.isPending || uploadingBatch}>
+                     <SelectTrigger aria-label={`Measurement type for ${draft.file.name}`} data-testid={`select-initial-measurement-type-${draft.id}`}><SelectValue placeholder="Choose type" /></SelectTrigger>
+                     <SelectContent>
+                       <SelectItem value="none">Choose type</SelectItem>
+                       <SelectItem value="final">Final measurement</SelectItem>
+                       <SelectItem value="quotation">Quotation measurement</SelectItem>
+                     </SelectContent>
+                   </Select>
                   <Input value={draft.name} onChange={(event) => setInitialFiles((current) => current.map((item) => item.id === draft.id ? { ...item, name: event.target.value } : item))} maxLength={160} disabled={create.isPending || uploadingBatch} placeholder="Sheet name (optional)" aria-label={`Optional name for ${draft.file.name}`} data-testid={`input-initial-measurement-sheet-name-${draft.id}`} />
                   <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${draft.file.name}`} disabled={create.isPending || uploadingBatch} onClick={() => setInitialFiles((current) => current.filter((item) => item.id !== draft.id))} data-testid={`button-remove-initial-measurement-sheet-${draft.id}`}><X size={15} /></Button>
                 </div>)}
@@ -493,12 +514,20 @@ export default function MeasurementDatabasePage({ user }: { user: User }) {
                                         {record.versions.slice().sort((a, b) => b.versionNumber - a.versionNumber).map((version) => <li key={version.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs" data-testid={`row-measurement-version-${version.id}`}><span className="min-w-0"><span className="block truncate font-semibold">{version.name || version.filename}</span><span className="text-muted-foreground">Version {version.versionNumber} · {sizeLabel(version.sizeBytes)} · {lastUpdatedLabel(version.uploadedAt)}</span></span><Button type="button" size="sm" variant="outline" onClick={() => navigate(`/measurements/${record.id}`)} data-testid={`button-manage-measurement-version-${version.id}`}>Manage files</Button></li>)}
                                       </ul>}
                                       {pendingSheets.length > 0 && <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3" data-testid={`list-pending-measurement-sheets-${record.id}`}>
-                                        <div className="space-y-2">{pendingSheets.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] sm:items-center" data-testid={`row-pending-measurement-sheet-${draft.id}`}>
+                                         <div className="space-y-2">{pendingSheets.map((draft) => <div key={draft.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,.7fr)_minmax(12rem,.8fr)_auto] sm:items-center" data-testid={`row-pending-measurement-sheet-${draft.id}`}>
                                           <div className="min-w-0"><p className="truncate text-xs font-semibold">{draft.file.name}</p><p className="text-[10px] text-muted-foreground">{sizeLabel(draft.file.size)}</p></div>
+                                           <Select value={draft.measurementType || 'none'} onValueChange={(value) => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).map((item) => item.id === draft.id ? { ...item, measurementType: value === 'none' ? null : value as MeasurementType } : item) }))} disabled={uploadingBatch}>
+                                             <SelectTrigger aria-label={`Measurement type for ${draft.file.name}`} data-testid={`select-pending-measurement-type-${draft.id}`}><SelectValue placeholder="Choose type" /></SelectTrigger>
+                                             <SelectContent>
+                                               <SelectItem value="none">Choose type</SelectItem>
+                                               <SelectItem value="final">Final measurement</SelectItem>
+                                               <SelectItem value="quotation">Quotation measurement</SelectItem>
+                                             </SelectContent>
+                                           </Select>
                                           <Input value={draft.name} onChange={(event) => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).map((item) => item.id === draft.id ? { ...item, name: event.target.value } : item) }))} maxLength={160} disabled={uploadingBatch} placeholder="Sheet name (optional)" aria-label={`Optional name for ${draft.file.name}`} data-testid={`input-measurement-sheet-name-${draft.id}`} />
                                           <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${draft.file.name}`} disabled={uploadingBatch} onClick={() => setVersionFiles((current) => ({ ...current, [record.id]: (current[record.id] || []).filter((item) => item.id !== draft.id) }))} data-testid={`button-remove-measurement-sheet-${draft.id}`}><X size={15} /></Button>
                                         </div>)}</div>
-                                        <div className="flex justify-end"><Button type="button" size="sm" disabled={uploadingBatch || upload.isPending} onClick={async () => { const failed = await uploadSheets(record.id, pendingSheets); setVersionFiles((current) => ({ ...current, [record.id]: failed })); }} data-testid={`button-upload-measurement-sheets-${record.id}`}><Upload size={14} /> {uploadingBatch ? 'Uploading…' : `Upload ${pendingSheets.length} ${pendingSheets.length === 1 ? 'sheet' : 'sheets'}`}</Button></div>
+                                         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] text-muted-foreground">{pendingSheets.some((draft) => !draft.measurementType) ? 'Choose a type for each file before uploading.' : 'Each file is saved with its own measurement type.'}</p><Button type="button" size="sm" disabled={uploadingBatch || upload.isPending || pendingSheets.some((draft) => !draft.measurementType)} onClick={async () => { const failed = await uploadSheets(record.id, pendingSheets); setVersionFiles((current) => ({ ...current, [record.id]: failed })); }} data-testid={`button-upload-measurement-sheets-${record.id}`}><Upload size={14} /> {uploadingBatch ? 'Uploading…' : `Upload ${pendingSheets.length} ${pendingSheets.length === 1 ? 'sheet' : 'sheets'}`}</Button></div>
                                       </div>}
                                       {record.versions.length === 0 && pendingSheets.length === 0 && <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">No sheet uploaded yet. Add the first version when it is ready.</p>}
                                     </section>

@@ -722,11 +722,13 @@ router.post("/measurement-records/:recordId/versions/:filename", async (req, res
   }
   const parsedHeader = UploadMeasurementVersionHeader.safeParse({
     "X-Measurement-Sheet-Name": req.headers["x-measurement-sheet-name"],
+    "X-Measurement-Type": req.headers["x-measurement-type"],
   });
   if (!parsedHeader.success) {
-    res.status(400).json({ error: "Sheet name must be 160 characters or fewer." });
+    res.status(400).json({ error: "The sheet name or measurement type is invalid." });
     return;
   }
+  const measurementType = parsedHeader.data["X-Measurement-Type"] ?? null;
   const encodedName = parsedHeader.data["X-Measurement-Sheet-Name"];
   let name: string | null = null;
   if (encodedName) {
@@ -795,7 +797,7 @@ router.post("/measurement-records/:recordId/versions/:filename", async (req, res
       versionNumber: versionedRecord.versionCount ?? 1,
       filename: parsed.data.filename,
       name,
-      measurementType: null,
+      measurementType,
       referenceType: null,
       referenceId: null,
       referenceName: null,
