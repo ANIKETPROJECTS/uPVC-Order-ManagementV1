@@ -3693,8 +3693,24 @@ locationCode?: string;
 locationName?: string;
 from?: string;
 to?: string;
+/**
+ * Filter orders by active-register status.
+ */
+activity?: ListOrdersActivity;
+/**
+ * Legacy option that includes inactive orders; use activity for Active, Inactive, or Both.
+ */
 includeInactive?: boolean;
 };
+
+export type ListOrdersActivity = typeof ListOrdersActivity[keyof typeof ListOrdersActivity];
+
+
+export const ListOrdersActivity = {
+  active: 'active',
+  inactive: 'inactive',
+  all: 'all',
+} as const;
 
 export type SearchQuotationRateSubmissionsParams = {
 /**

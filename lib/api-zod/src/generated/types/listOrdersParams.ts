@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ListOrdersActivity } from './listOrdersActivity';
 import type { OrderStatus } from './orderStatus';
 
 export type ListOrdersParams = {
@@ -21,5 +22,12 @@ locationCode?: string;
 locationName?: string;
 from?: Date;
 to?: Date;
+/**
+ * Filter orders by active-register status.
+ */
+activity?: ListOrdersActivity;
+/**
+ * Legacy option that includes inactive orders; use activity for Active, Inactive, or Both.
+ */
 includeInactive?: boolean;
 };

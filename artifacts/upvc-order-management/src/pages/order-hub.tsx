@@ -47,6 +47,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useToast } from '@/hooks/use-toast';
 
 type Status = (typeof OrderStatus)[keyof typeof OrderStatus];
+type ActivityFilter = 'active' | 'inactive' | 'all';
 
 const STATUS_OPTIONS: { value: Status; label: string; tone: string }[] = [
   { value: OrderStatus.quotation_stage, label: 'Quotation stage', tone: 'bg-slate-100 text-slate-700' },
@@ -584,17 +585,20 @@ export default function OrderHubPage({ user }: { user: User }) {
   const { toast } = useToast();
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get('q') || '');
   const [status, setStatus] = useState<string>(() => new URLSearchParams(window.location.search).get('status') || 'all');
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>(() => {
+    const value = new URLSearchParams(window.location.search).get('activity');
+    return value === 'inactive' || value === 'all' ? value : 'active';
+  });
   const [clientId, setClientId] = useState(() => new URLSearchParams(window.location.search).get('clientId') || 'all');
   const [locationName, setLocationName] = useState(() => new URLSearchParams(window.location.search).get('locationName') || '');
   const [from, setFrom] = useState(() => new URLSearchParams(window.location.search).get('from') || '');
   const [to, setTo] = useState(() => new URLSearchParams(window.location.search).get('to') || '');
   const [orderOpen, setOrderOpen] = useState(false);
-  const [showInactive, setShowInactive] = useState(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
 
-  const clientParams = useMemo(() => ({ includeInactive: showInactive, q: undefined }), [showInactive]);
-  const orderParams = useMemo(() => ({ q: search || undefined, status: status === 'all' ? undefined : status as Status, clientId: clientId === 'all' ? undefined : clientId, locationName: locationName.trim() || undefined, from: from || undefined, to: to || undefined, includeInactive: showInactive }), [search, status, clientId, locationName, from, to, showInactive]);
+  const clientParams = useMemo(() => ({ includeInactive: activityFilter !== 'active', q: undefined }), [activityFilter]);
+  const orderParams = useMemo(() => ({ q: search || undefined, status: status === 'all' ? undefined : status as Status, activity: activityFilter, clientId: clientId === 'all' ? undefined : clientId, locationName: locationName.trim() || undefined, from: from || undefined, to: to || undefined }), [search, status, activityFilter, clientId, locationName, from, to]);
   const clients = useListClients(clientParams, { query: { queryKey: getListClientsQueryKey(clientParams) } });
   const orders = useListOrders(orderParams, { query: { queryKey: getListOrdersQueryKey(orderParams) } });
   const deleteOrder = useDeleteOrder();
@@ -606,7 +610,7 @@ export default function OrderHubPage({ user }: { user: User }) {
   const pageCount = Math.max(1, Math.ceil(orderList.length / pageSize));
   const pageOrders = useMemo(() => orderList.slice((page - 1) * pageSize, page * pageSize), [orderList, page]);
 
-  useEffect(() => { setPage(1); }, [search, status, clientId, locationName, from, to, showInactive]);
+  useEffect(() => { setPage(1); }, [search, status, activityFilter, clientId, locationName, from, to]);
   useEffect(() => { if (page > pageCount) setPage(pageCount); }, [page, pageCount]);
   const archiveOrder = (order: Order) => {
     if (!window.confirm(`Delete ${order.orderId} from the active register? Its linked payment, production, installation, and document history will be kept. You can restore it with “Include inactive”.`)) return;
@@ -627,9 +631,9 @@ export default function OrderHubPage({ user }: { user: User }) {
       onError: () => toast({ title: 'Order could not be restored', description: 'Please try again.' }),
     });
   };
-  const clearFilters = () => { setSearch(''); setStatus('all'); setClientId('all'); setLocationName(''); setFrom(''); setTo(''); };
+  const clearFilters = () => { setSearch(''); setStatus('all'); setActivityFilter('active'); setClientId('all'); setLocationName(''); setFrom(''); setTo(''); };
 
-  const extraFilterCount = Number(clientId !== 'all') + Number(Boolean(locationName.trim())) + Number(showInactive);
+  const extraFilterCount = Number(activityFilter !== 'active') + Number(clientId !== 'all') + Number(Boolean(locationName.trim()));
   return <AppShell user={user} title="Client & Orders" eyebrow="Central order register"><div className="space-y-4">
     <section className="order-hub-accent animate-enter-up relative overflow-hidden rounded-2xl p-4 text-white shadow-sm md:p-5">
       <div className="absolute right-9 top-7 h-24 w-24 rounded-full border border-sidebar-primary/20" />
@@ -656,7 +660,7 @@ export default function OrderHubPage({ user }: { user: User }) {
         />
         <div className="flex items-center gap-2 text-[10px] text-muted-foreground"><span className="h-2 w-2 rounded-full bg-primary" /> Live query</div>
       </div>
-      <div className="mt-4 grid gap-2 md:grid-cols-[minmax(220px,1.5fr)_minmax(150px,.7fr)_minmax(220px,1fr)_auto]">
+      <div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(220px,1.5fr)_minmax(150px,.7fr)_minmax(150px,.7fr)_minmax(220px,1fr)_auto]">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={15} />
           <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search order register" className="pl-9 text-[13px]" data-testid="input-search-orders" />
@@ -665,22 +669,26 @@ export default function OrderHubPage({ user }: { user: User }) {
           <SelectTrigger data-testid="select-filter-status"><SelectValue placeholder="Any status" /></SelectTrigger>
           <SelectContent><SelectItem value="all">Any status</SelectItem>{STATUS_OPTIONS.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
         </Select>
+        <Select value={activityFilter} onValueChange={(value) => setActivityFilter(value as ActivityFilter)}>
+          <SelectTrigger aria-label="Filter by active or inactive orders" data-testid="select-filter-activity"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="active">Active orders</SelectItem>
+            <SelectItem value="inactive">Inactive orders</SelectItem>
+            <SelectItem value="all">Both</SelectItem>
+          </SelectContent>
+        </Select>
         <div className="grid grid-cols-2 gap-2">
           <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} aria-label="From date" data-testid="input-filter-from" className="text-[13px]" />
           <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} aria-label="To date" data-testid="input-filter-to" className="text-[13px]" />
         </div>
         <Button type="button" variant={moreFiltersOpen || extraFilterCount ? 'secondary' : 'outline'} onClick={() => setMoreFiltersOpen((open) => !open)} aria-expanded={moreFiltersOpen} className="text-[13px]" data-testid="button-order-more-filters"><Settings2 size={14} />More filters{extraFilterCount > 0 && <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px]">{extraFilterCount}</span>}</Button>
       </div>
-      {moreFiltersOpen && <div className="mt-2 grid gap-2 rounded-xl border border-border/80 bg-background p-3 sm:grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_auto_auto]">
+      {moreFiltersOpen && <div className="mt-2 grid gap-2 rounded-xl border border-border/80 bg-background p-3 sm:grid-cols-[minmax(180px,1fr)_minmax(180px,1fr)_auto]">
         <Select value={clientId} onValueChange={setClientId}>
           <SelectTrigger data-testid="select-filter-client"><SelectValue placeholder="Any client" /></SelectTrigger>
           <SelectContent><SelectItem value="all">Any client</SelectItem>{clientList.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
         </Select>
         <Input value={locationName} onChange={(event) => setLocationName(event.target.value)} placeholder="Filter by city / location" aria-label="Filter by city or location" data-testid="input-filter-location" className="text-[13px]" />
-        <label className="flex min-h-9 items-center justify-center gap-2 rounded-md border border-border px-3 py-1 text-[13px] text-muted-foreground">
-          <input type="checkbox" checked={showInactive} onChange={(event) => setShowInactive(event.target.checked)} className="accent-primary" data-testid="checkbox-show-inactive" />
-          Include inactive
-        </label>
         <Button variant="ghost" onClick={clearFilters} className="text-[13px]" data-testid="button-clear-order-filters"><X size={14} /> Clear</Button>
       </div>}
       <div className="mt-5 overflow-hidden rounded-xl border border-border/80">

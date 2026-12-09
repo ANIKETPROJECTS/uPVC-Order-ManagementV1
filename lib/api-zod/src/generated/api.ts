@@ -1332,7 +1332,8 @@ export const ListOrdersQueryParams = zod.object({
   "locationName": zod.coerce.string().max(listOrdersQueryLocationNameMax).optional(),
   "from": zod.date().optional(),
   "to": zod.date().optional(),
-  "includeInactive": zod.coerce.boolean().optional()
+  "activity": zod.enum(['active', 'inactive', 'all']).optional().describe('Filter orders by active-register status.'),
+  "includeInactive": zod.coerce.boolean().optional().describe('Legacy option that includes inactive orders; use activity for Active, Inactive, or Both.')
 })
 
 

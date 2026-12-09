@@ -831,8 +831,15 @@ paths:
           schema:
             type: string
             format: date
+        - name: activity
+          in: query
+          description: Filter orders by active-register status.
+          schema:
+            type: string
+            enum: [active, inactive, all]
         - name: includeInactive
           in: query
+          description: Legacy option that includes inactive orders; use activity for Active, Inactive, or Both.
           schema:
             type: boolean
       responses:

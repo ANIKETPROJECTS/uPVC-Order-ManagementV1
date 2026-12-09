@@ -543,7 +543,13 @@ router.get("/orders", async (req, res): Promise<void> => {
     return;
   }
   const filter: Filter<OrderDocument> = {};
-  if (!parsed.data.includeInactive) filter.isActive = { $ne: false };
+  if (parsed.data.activity === "active") {
+    filter.isActive = { $ne: false };
+  } else if (parsed.data.activity === "inactive") {
+    filter.isActive = false;
+  } else if (parsed.data.activity !== "all" && !parsed.data.includeInactive) {
+    filter.isActive = { $ne: false };
+  }
   if (parsed.data.status) filter.status = parsed.data.status as OrderStatus;
   if (parsed.data.clientId) filter.clientId = parsed.data.clientId;
   if (parsed.data.locationCode) {

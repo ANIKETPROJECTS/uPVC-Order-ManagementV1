@@ -143,6 +143,7 @@ export * from './installationTeamMember';
 export * from './installationTeamMemberList';
 export * from './listClientsParams';
 export * from './listOrderLocationsParams';
+export * from './listOrdersActivity';
 export * from './listOrdersParams';
 export * from './listUsersParams';
 export * from './listUsersStatus';
