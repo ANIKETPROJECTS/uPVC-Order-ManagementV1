@@ -59,8 +59,14 @@ import type {
   DashboardPreferences,
   DashboardPreferencesInput,
   DeleteExtractedOrderWindows200,
+  DispatchIdleSettings,
+  DispatchIdleSettingsInput,
+  DispatchLotListResponse,
+  DispatchLotNumberInput,
   DispatchOrder,
   DispatchOrderList,
+  DispatchPieceScanInput,
+  DispatchPieceScanResult,
   DispatchPlanUpdate,
   DispatchStatusUpdate,
   ExportBalancePaymentHistoryParams,
@@ -180,6 +186,7 @@ import type {
   SearchQuotationRateSubmissionsParams,
   StartDirectConversationInput,
   SuccessResponse,
+  TruckDispatchLot,
   User,
   UserInput,
   UserUpdate,
@@ -3994,6 +4001,499 @@ export function useListDispatchOrders<TData = Awaited<ReturnType<typeof listDisp
 
 
 
+
+export const getListDispatchLotsUrl = () => {
+
+
+
+
+  return `/api/dispatch/lots`
+}
+
+/**
+ * @summary List active and closed truck dispatch lots
+ */
+export const listDispatchLots = async ( options?: Parameters<typeof customFetch>[1]): Promise<DispatchLotListResponse> => {
+
+  return customFetch<DispatchLotListResponse>(getListDispatchLotsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDispatchLotsQueryKey = () => {
+    return [
+    `/api/dispatch/lots`
+    ] as const;
+    }
+
+
+export const getListDispatchLotsQueryOptions = <TData = Awaited<ReturnType<typeof listDispatchLots>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDispatchLots>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDispatchLotsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDispatchLots>>> = ({ signal }) => listDispatchLots({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDispatchLots>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDispatchLotsQueryResult = NonNullable<Awaited<ReturnType<typeof listDispatchLots>>>
+export type ListDispatchLotsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List active and closed truck dispatch lots
+ */
+
+export function useListDispatchLots<TData = Awaited<ReturnType<typeof listDispatchLots>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDispatchLots>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDispatchLotsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCloseDispatchLotUrl = (id: string,) => {
+
+
+
+
+  return `/api/dispatch/lots/${id}/close`
+}
+
+/**
+ * @summary Close the active truck loading lot
+ */
+export const closeDispatchLot = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<TruckDispatchLot> => {
+
+  return customFetch<TruckDispatchLot>(getCloseDispatchLotUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCloseDispatchLotMutationKey = () => ['closeDispatchLot'] as const;
+
+export const getCloseDispatchLotMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeDispatchLot>>, TError,CloseDispatchLotMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof closeDispatchLot>>, TError,CloseDispatchLotMutationVariables, TContext> => {
+
+const mutationKey = getCloseDispatchLotMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof closeDispatchLot>>, CloseDispatchLotMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  closeDispatchLot(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CloseDispatchLotMutationResult = NonNullable<Awaited<ReturnType<typeof closeDispatchLot>>>
+
+    export type CloseDispatchLotMutationError = ErrorType<void>
+    export type CloseDispatchLotMutationVariables = {id: string}
+
+    /**
+ * @summary Close the active truck loading lot
+ */
+export const useCloseDispatchLot = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof closeDispatchLot>>, TError,CloseDispatchLotMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof closeDispatchLot>>,
+        TError,
+        CloseDispatchLotMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCloseDispatchLotMutationOptions(options));
+    }
+
+export const getScanDispatchPieceUrl = () => {
+
+
+
+
+  return `/api/dispatch/scans`
+}
+
+/**
+ * @summary Mark one Ready component as dispatched
+ */
+export const scanDispatchPiece = async (dispatchPieceScanInput: DispatchPieceScanInput, options?: Parameters<typeof customFetch>[1]): Promise<DispatchPieceScanResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DispatchPieceScanResult>(getScanDispatchPieceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dispatchPieceScanInput)
+  }
+);}
+
+
+
+
+
+export const getScanDispatchPieceMutationKey = () => ['scanDispatchPiece'] as const;
+
+export const getScanDispatchPieceMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scanDispatchPiece>>, TError,ScanDispatchPieceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof scanDispatchPiece>>, TError,ScanDispatchPieceMutationVariables, TContext> => {
+
+const mutationKey = getScanDispatchPieceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof scanDispatchPiece>>, ScanDispatchPieceMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  scanDispatchPiece(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ScanDispatchPieceMutationResult = NonNullable<Awaited<ReturnType<typeof scanDispatchPiece>>>
+    export type ScanDispatchPieceMutationBody = BodyType<DispatchPieceScanInput>
+    export type ScanDispatchPieceMutationError = ErrorType<void>
+    export type ScanDispatchPieceMutationVariables = {data: BodyType<DispatchPieceScanInput>}
+
+    /**
+ * @summary Mark one Ready component as dispatched
+ */
+export const useScanDispatchPiece = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof scanDispatchPiece>>, TError,ScanDispatchPieceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof scanDispatchPiece>>,
+        TError,
+        ScanDispatchPieceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getScanDispatchPieceMutationOptions(options));
+    }
+
+export const getUpdateDispatchLotNumberUrl = (id: string,) => {
+
+
+
+
+  return `/api/dispatch/lots/${id}/number`
+}
+
+/**
+ * @summary Change a closed dispatch lot number
+ */
+export const updateDispatchLotNumber = async (id: string,
+    dispatchLotNumberInput: DispatchLotNumberInput, options?: Parameters<typeof customFetch>[1]): Promise<TruckDispatchLot> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TruckDispatchLot>(getUpdateDispatchLotNumberUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dispatchLotNumberInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateDispatchLotNumberMutationKey = () => ['updateDispatchLotNumber'] as const;
+
+export const getUpdateDispatchLotNumberMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDispatchLotNumber>>, TError,UpdateDispatchLotNumberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDispatchLotNumber>>, TError,UpdateDispatchLotNumberMutationVariables, TContext> => {
+
+const mutationKey = getUpdateDispatchLotNumberMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDispatchLotNumber>>, UpdateDispatchLotNumberMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateDispatchLotNumber(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDispatchLotNumberMutationResult = NonNullable<Awaited<ReturnType<typeof updateDispatchLotNumber>>>
+    export type UpdateDispatchLotNumberMutationBody = BodyType<DispatchLotNumberInput>
+    export type UpdateDispatchLotNumberMutationError = ErrorType<void>
+    export type UpdateDispatchLotNumberMutationVariables = {id: string;data: BodyType<DispatchLotNumberInput>}
+
+    /**
+ * @summary Change a closed dispatch lot number
+ */
+export const useUpdateDispatchLotNumber = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDispatchLotNumber>>, TError,UpdateDispatchLotNumberMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDispatchLotNumber>>,
+        TError,
+        UpdateDispatchLotNumberMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateDispatchLotNumberMutationOptions(options));
+    }
+
+export const getGetDispatchSettingsUrl = () => {
+
+
+
+
+  return `/api/dispatch/settings`
+}
+
+/**
+ * @summary Get dispatch idle timeout settings
+ */
+export const getDispatchSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<DispatchIdleSettings> => {
+
+  return customFetch<DispatchIdleSettings>(getGetDispatchSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetDispatchSettingsQueryKey = () => {
+    return [
+    `/api/dispatch/settings`
+    ] as const;
+    }
+
+
+export const getGetDispatchSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getDispatchSettings>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDispatchSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetDispatchSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getDispatchSettings>>> = ({ signal }) => getDispatchSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getDispatchSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetDispatchSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getDispatchSettings>>>
+export type GetDispatchSettingsQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get dispatch idle timeout settings
+ */
+
+export function useGetDispatchSettings<TData = Awaited<ReturnType<typeof getDispatchSettings>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getDispatchSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetDispatchSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateDispatchSettingsUrl = () => {
+
+
+
+
+  return `/api/dispatch/settings`
+}
+
+/**
+ * @summary Update the dispatch idle timeout setting
+ */
+export const updateDispatchSettings = async (dispatchIdleSettingsInput: DispatchIdleSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<DispatchIdleSettings> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<DispatchIdleSettings>(getUpdateDispatchSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dispatchIdleSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateDispatchSettingsMutationKey = () => ['updateDispatchSettings'] as const;
+
+export const getUpdateDispatchSettingsMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDispatchSettings>>, TError,UpdateDispatchSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateDispatchSettings>>, TError,UpdateDispatchSettingsMutationVariables, TContext> => {
+
+const mutationKey = getUpdateDispatchSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateDispatchSettings>>, UpdateDispatchSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateDispatchSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateDispatchSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updateDispatchSettings>>>
+    export type UpdateDispatchSettingsMutationBody = BodyType<DispatchIdleSettingsInput>
+    export type UpdateDispatchSettingsMutationError = ErrorType<void>
+    export type UpdateDispatchSettingsMutationVariables = {data: BodyType<DispatchIdleSettingsInput>}
+
+    /**
+ * @summary Update the dispatch idle timeout setting
+ */
+export const useUpdateDispatchSettings = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateDispatchSettings>>, TError,UpdateDispatchSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateDispatchSettings>>,
+        TError,
+        UpdateDispatchSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateDispatchSettingsMutationOptions(options));
+    }
 
 export const getUpdateDispatchOrderStatusUrl = (id: string,) => {
 

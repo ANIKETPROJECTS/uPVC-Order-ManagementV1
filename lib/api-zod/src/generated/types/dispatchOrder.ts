@@ -8,6 +8,7 @@
 import type { ClientType } from './clientType';
 import type { DispatchLot } from './dispatchLot';
 import type { DispatchRecord } from './dispatchRecord';
+import type { DispatchScannedPiece } from './dispatchScannedPiece';
 import type { DispatchStatus } from './dispatchStatus';
 import type { DispatchWindow } from './dispatchWindow';
 import type { OrderStatus } from './orderStatus';
@@ -23,6 +24,9 @@ export interface DispatchOrder {
   lots: DispatchLot[];
   dispatches: DispatchRecord[];
   windows: DispatchWindow[];
+  dispatchedPieces: DispatchScannedPiece[];
+  /** @nullable */
+  lastDispatchScanAt: Date | null;
   dispatchPlanRevision: number;
   createdAt: Date;
   updatedAt: Date;

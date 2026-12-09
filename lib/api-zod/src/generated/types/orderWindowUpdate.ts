@@ -8,6 +8,7 @@
 import type { OrderGlassStatus } from './orderGlassStatus';
 import type { OrderWindowReadiness } from './orderWindowReadiness';
 import type { OrderWindowUpdatePieceStatus } from './orderWindowUpdatePieceStatus';
+import type { OrderWindowUpdateScannerRole } from './orderWindowUpdateScannerRole';
 
 export interface OrderWindowUpdate {
   /**
@@ -82,4 +83,5 @@ export interface OrderWindowUpdate {
   pendingReason?: string | null;
   pieceId?: string;
   pieceStatus?: OrderWindowUpdatePieceStatus;
+  scannerRole?: OrderWindowUpdateScannerRole;
 }

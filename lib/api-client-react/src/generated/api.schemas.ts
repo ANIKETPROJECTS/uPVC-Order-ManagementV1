@@ -347,6 +347,35 @@ export interface DispatchWindow {
   ready: boolean;
 }
 
+export type DispatchScannedPiecePieceKind = typeof DispatchScannedPiecePieceKind[keyof typeof DispatchScannedPiecePieceKind];
+
+
+export const DispatchScannedPiecePieceKind = {
+  frame: 'frame',
+  glass_shutter: 'glass_shutter',
+  mesh_shutter: 'mesh_shutter',
+} as const;
+
+export interface DispatchScannedPiece {
+  id: string;
+  orderRecordId: string;
+  orderId: string;
+  clientName: string;
+  windowId: string;
+  windowNo: string;
+  pieceId: string;
+  displayId: string;
+  pieceKind: DispatchScannedPiecePieceKind;
+  /** @minimum 1 */
+  pieceNo: number;
+  /** @nullable */
+  lotId: string | null;
+  /** @nullable */
+  lotNumber: string | null;
+  scannedAt: string;
+  scannedBy: string;
+}
+
 export interface DispatchOrder {
   id: string;
   orderId: string;
@@ -358,6 +387,9 @@ export interface DispatchOrder {
   lots: DispatchLot[];
   dispatches: DispatchRecord[];
   windows: DispatchWindow[];
+  dispatchedPieces: DispatchScannedPiece[];
+  /** @nullable */
+  lastDispatchScanAt: string | null;
   dispatchPlanRevision: number;
   createdAt: string;
   updatedAt: string;
@@ -380,6 +412,153 @@ export interface DispatchPlanUpdate {
 
 export interface DispatchStatusUpdate {
   dispatchStatus: DispatchStatus;
+}
+
+export type TruckDispatchLotStatus = typeof TruckDispatchLotStatus[keyof typeof TruckDispatchLotStatus];
+
+
+export const TruckDispatchLotStatus = {
+  active: 'active',
+  closed: 'closed',
+} as const;
+
+export interface TruckDispatchLot {
+  id: string;
+  /** @nullable */
+  number: string | null;
+  status: TruckDispatchLotStatus;
+  startedAt: string;
+  /** @nullable */
+  lastScanAt: string | null;
+  /** @nullable */
+  closedAt: string | null;
+  /** @minimum 0 */
+  pieceCount: number;
+  /** @minimum 0 */
+  orderCount: number;
+  pieces: DispatchScannedPiece[];
+}
+
+export type DispatchScanEventStationRole = typeof DispatchScanEventStationRole[keyof typeof DispatchScanEventStationRole];
+
+
+export const DispatchScanEventStationRole = {
+  ready: 'ready',
+  dispatch: 'dispatch',
+} as const;
+
+/**
+ * @nullable
+ */
+export type DispatchScanEventPieceKind = typeof DispatchScanEventPieceKind[keyof typeof DispatchScanEventPieceKind] | null;
+
+
+export const DispatchScanEventPieceKind = {
+  frame: 'frame',
+  glass_shutter: 'glass_shutter',
+  mesh_shutter: 'mesh_shutter',
+} as const;
+
+export type DispatchScanEventResult = typeof DispatchScanEventResult[keyof typeof DispatchScanEventResult];
+
+
+export const DispatchScanEventResult = {
+  ready: 'ready',
+  dispatched: 'dispatched',
+  duplicate: 'duplicate',
+  blocked_not_ready: 'blocked_not_ready',
+  not_found: 'not_found',
+} as const;
+
+export interface DispatchScanEvent {
+  id: string;
+  /** @nullable */
+  lotId: string | null;
+  stationRole: DispatchScanEventStationRole;
+  /** @nullable */
+  orderId: string | null;
+  /** @nullable */
+  clientName: string | null;
+  /** @nullable */
+  windowNo: string | null;
+  /** @nullable */
+  displayId: string | null;
+  /** @nullable */
+  pieceKind: DispatchScanEventPieceKind;
+  /**
+     * @minimum 1
+     * @nullable
+     */
+  pieceNo: number | null;
+  result: DispatchScanEventResult;
+  /** @nullable */
+  message: string | null;
+  scannedAt: string;
+  scannedBy: string;
+}
+
+export interface DispatchLotListResponse {
+  lots: TruckDispatchLot[];
+  recentScans: DispatchScanEvent[];
+}
+
+export type DispatchPieceScanInputScannerRole = typeof DispatchPieceScanInputScannerRole[keyof typeof DispatchPieceScanInputScannerRole];
+
+
+export const DispatchPieceScanInputScannerRole = {
+  dispatch: 'dispatch',
+} as const;
+
+export interface DispatchPieceScanInput {
+  /**
+     * @minLength 1
+     * @maxLength 500
+     */
+  qrPayload: string;
+  scannerRole: DispatchPieceScanInputScannerRole;
+}
+
+export type DispatchPieceScanResultResult = typeof DispatchPieceScanResultResult[keyof typeof DispatchPieceScanResultResult];
+
+
+export const DispatchPieceScanResultResult = {
+  dispatched: 'dispatched',
+  duplicate: 'duplicate',
+} as const;
+
+export interface DispatchPieceScanResult {
+  result: DispatchPieceScanResultResult;
+  message: string;
+  lot: TruckDispatchLot | null;
+  piece: DispatchScannedPiece;
+}
+
+export interface DispatchLotNumberInput {
+  /**
+     * @minLength 1
+     * @maxLength 40
+     */
+  number: string;
+}
+
+export interface DispatchIdleSettings {
+  /**
+     * @minimum 1
+     * @maximum 1440
+     */
+  idleMinutes: number;
+  /** @nullable */
+  updatedAt: string | null;
+  /** @nullable */
+  updatedBy: string | null;
+}
+
+export interface DispatchIdleSettingsInput {
+  /**
+     * @minimum 1
+     * @maximum 1440
+     */
+  idleMinutes: number;
 }
 
 export type DispatchOrderList = DispatchOrder[];
@@ -905,6 +1084,14 @@ export const OrderWindowPieceStatus = {
   ready: 'ready',
 } as const;
 
+export type OrderWindowPieceDispatchStatus = typeof OrderWindowPieceDispatchStatus[keyof typeof OrderWindowPieceDispatchStatus];
+
+
+export const OrderWindowPieceDispatchStatus = {
+  pending: 'pending',
+  dispatched: 'dispatched',
+} as const;
+
 export type QrPrintStateStatus = typeof QrPrintStateStatus[keyof typeof QrPrintStateStatus];
 
 
@@ -932,6 +1119,13 @@ export interface OrderWindowPiece {
   /** @minimum 1 */
   pieceNo: number;
   status: OrderWindowPieceStatus;
+  dispatchStatus: OrderWindowPieceDispatchStatus;
+  /** @nullable */
+  dispatchLotId: string | null;
+  /** @nullable */
+  dispatchedAt: string | null;
+  /** @nullable */
+  dispatchedBy: string | null;
   qrPrint: QrPrintState;
 }
 
@@ -1249,6 +1443,13 @@ export const OrderWindowUpdatePieceStatus = {
   ready: 'ready',
 } as const;
 
+export type OrderWindowUpdateScannerRole = typeof OrderWindowUpdateScannerRole[keyof typeof OrderWindowUpdateScannerRole];
+
+
+export const OrderWindowUpdateScannerRole = {
+  ready: 'ready',
+} as const;
+
 export interface OrderWindowUpdate {
   /**
      * @minLength 1
@@ -1322,6 +1523,7 @@ export interface OrderWindowUpdate {
   pendingReason?: string | null;
   pieceId?: string;
   pieceStatus?: OrderWindowUpdatePieceStatus;
+  scannerRole?: OrderWindowUpdateScannerRole;
 }
 
 export type OrderWindowList = OrderWindow[];

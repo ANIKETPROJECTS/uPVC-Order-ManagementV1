@@ -240,6 +240,10 @@ export interface OrderWindowPieceDocument {
   kind: OrderWindowPieceKind;
   pieceNo: number;
   status: "pending" | "ready";
+  dispatchStatus?: "pending" | "dispatched";
+  dispatchLotId?: string | null;
+  dispatchedAt?: Date | null;
+  dispatchedBy?: string | null;
   qrPrint?: {
     status: "pending" | "printed";
     printCount: number;
@@ -248,6 +252,56 @@ export interface OrderWindowPieceDocument {
     lastPrintedBy: string | null;
     lastPrintJobId?: string;
   };
+}
+export interface TruckDispatchLotDocument {
+  _id: string;
+  lotNumber: string | null;
+  lotNumberKey: string | null;
+  sequence: number | null;
+  status: "active" | "closed";
+  startedAt: Date;
+  lastScanAt: Date;
+  closedAt: Date | null;
+  closedBy: string | null;
+  createdBy: string;
+  updatedBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+export interface DispatchScanEventDocument {
+  _id: string;
+  lotId: string | null;
+  stationRole: "ready" | "dispatch";
+  orderRecordId: string | null;
+  orderId: string | null;
+  clientName: string | null;
+  windowId: string | null;
+  windowNo: string | null;
+  pieceId: string | null;
+  displayId: string | null;
+  pieceKind: OrderWindowPieceKind | null;
+  pieceNo: number | null;
+  result: "ready" | "dispatched" | "duplicate" | "blocked_not_ready" | "not_found";
+  message: string | null;
+  scannedAt: Date;
+  scannedById: string;
+  scannedBy: string;
+  scannedByName: string;
+}
+export interface DispatchIdleSettingsDocument {
+  _id: "dispatchScannerSettings";
+  idleMinutes: number;
+  updatedBy: string | null;
+  updatedAt: Date | null;
+}
+export interface DispatchLotNumberAuditDocument {
+  _id: string;
+  lotId: string;
+  previousNumber: string;
+  nextNumber: string;
+  actorId: string;
+  actorName: string;
+  changedAt: Date;
 }
 export interface OrderWindowDocument {
   _id: string; orderRecordId: string; windowNo: string; widthMm: number | null; heightMm: number | null;
@@ -926,6 +980,10 @@ export function getOrderMessageTemplates(
 export function getCounters(db: Db): Collection<CounterDocument> {
   return db.collection<CounterDocument>("counters");
 }
+export function getTruckDispatchLots(db: Db) { return db.collection<TruckDispatchLotDocument>("truck_dispatch_lots"); }
+export function getDispatchScanEvents(db: Db) { return db.collection<DispatchScanEventDocument>("dispatch_scan_events"); }
+export function getDispatchIdleSettings(db: Db) { return db.collection<DispatchIdleSettingsDocument>("dispatch_idle_settings"); }
+export function getDispatchLotNumberAudits(db: Db) { return db.collection<DispatchLotNumberAuditDocument>("dispatch_lot_number_audits"); }
 export function getOrderWindows(db: Db) { return db.collection<OrderWindowDocument>("order_windows"); }
 export function getQrStickerSettings(db: Db) { return db.collection<QrStickerSettingsDocument>("app_settings"); }
 export function getQrPrintJobs(db: Db) { return db.collection<QrPrintJobDocument>("qr_print_jobs"); }
@@ -2073,6 +2131,10 @@ export async function initializeMongo(): Promise<void> {
   const orderWindows = getOrderWindows(db);
   const qrPrintJobs = getQrPrintJobs(db);
   const qrStickerSettingsAudit = getQrStickerSettingsAudit(db);
+  const truckDispatchLots = getTruckDispatchLots(db);
+  const dispatchScanEvents = getDispatchScanEvents(db);
+  const dispatchIdleSettings = getDispatchIdleSettings(db);
+  const dispatchLotNumberAudits = getDispatchLotNumberAudits(db);
   const glassTrackingOrders = getGlassTrackingOrders(db);
   const glassTrackingWorkbookImports = getGlassTrackingWorkbookImports(db);
   const orderPayments = getOrderPayments(db);
@@ -2144,6 +2206,13 @@ export async function initializeMongo(): Promise<void> {
       { unique: true, partialFilterExpression: { state: "requested" }, name: "qr_print_job_active_piece_unique" },
     ),
     qrStickerSettingsAudit.createIndex({ createdAt: -1 }, { name: "qr_sticker_settings_audit_by_date" }),
+    truckDispatchLots.createIndex({ status: 1 }, { unique: true, partialFilterExpression: { status: "active" }, name: "one_active_truck_dispatch_lot" }),
+    truckDispatchLots.createIndex({ lotNumberKey: 1 }, { unique: true, partialFilterExpression: { lotNumberKey: { $type: "string" } }, name: "truck_dispatch_lot_number_unique" }),
+    truckDispatchLots.createIndex({ lastScanAt: -1 }, { name: "truck_dispatch_lots_by_recent_scan" }),
+    dispatchScanEvents.createIndex({ scannedAt: -1 }, { name: "dispatch_scan_events_by_date" }),
+    dispatchScanEvents.createIndex({ orderRecordId: 1, scannedAt: -1 }, { name: "dispatch_scan_events_by_order_date" }),
+    dispatchScanEvents.createIndex({ lotId: 1, scannedAt: -1 }, { name: "dispatch_scan_events_by_lot_date" }),
+    dispatchLotNumberAudits.createIndex({ lotId: 1, changedAt: -1 }, { name: "dispatch_lot_number_audit_by_lot" }),
     glassTrackingOrders.createIndex({ orderRecordId: 1 }, { unique: true, name: "glass_tracking_order_unique" }),
     glassTrackingWorkbookImports.createIndex({ uploadedAt: -1 }, { name: "glass_tracking_imports_by_date" }),
     orderPayments.createIndex({ orderRecordId: 1, createdAt: -1 }, { name: "payments_by_order" }),

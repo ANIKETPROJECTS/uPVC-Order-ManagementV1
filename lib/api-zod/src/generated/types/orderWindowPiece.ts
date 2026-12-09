@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { OrderWindowPieceDispatchStatus } from './orderWindowPieceDispatchStatus';
 import type { OrderWindowPieceKind } from './orderWindowPieceKind';
 import type { OrderWindowPieceStatus } from './orderWindowPieceStatus';
 import type { QrPrintState } from './qrPrintState';
@@ -16,5 +17,12 @@ export interface OrderWindowPiece {
   /** @minimum 1 */
   pieceNo: number;
   status: OrderWindowPieceStatus;
+  dispatchStatus: OrderWindowPieceDispatchStatus;
+  /** @nullable */
+  dispatchLotId: string | null;
+  /** @nullable */
+  dispatchedAt: Date | null;
+  /** @nullable */
+  dispatchedBy: string | null;
   qrPrint: QrPrintState;
 }

@@ -1960,6 +1960,9 @@ export const DeleteProjectLotResponse = zod.object({
 /**
  * @summary List orders for dispatch tracking
  */
+
+
+
 export const ListDispatchOrdersResponseItem = zod.object({
   "id": zod.string(),
   "orderId": zod.string(),
@@ -1990,11 +1993,280 @@ export const ListDispatchOrdersResponseItem = zod.object({
   "heightMm": zod.number().nullable(),
   "ready": zod.boolean()
 })),
+  "dispatchedPieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+})),
+  "lastDispatchScanAt": zod.coerce.date().nullable(),
   "dispatchPlanRevision": zod.number().int(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
 })
 export const ListDispatchOrdersResponse = zod.array(ListDispatchOrdersResponseItem)
+
+
+/**
+ * @summary List active and closed truck dispatch lots
+ */
+export const listDispatchLotsResponseLotsItemPieceCountMin = 0;
+
+export const listDispatchLotsResponseLotsItemOrderCountMin = 0;
+
+
+
+
+
+export const ListDispatchLotsResponse = zod.object({
+  "lots": zod.array(zod.object({
+  "id": zod.string(),
+  "number": zod.string().nullable(),
+  "status": zod.enum(['active', 'closed']),
+  "startedAt": zod.coerce.date(),
+  "lastScanAt": zod.coerce.date().nullable(),
+  "closedAt": zod.coerce.date().nullable(),
+  "pieceCount": zod.number().int().min(listDispatchLotsResponseLotsItemPieceCountMin),
+  "orderCount": zod.number().int().min(listDispatchLotsResponseLotsItemOrderCountMin),
+  "pieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+}))
+})),
+  "recentScans": zod.array(zod.object({
+  "id": zod.string(),
+  "lotId": zod.string().nullable(),
+  "stationRole": zod.enum(['ready', 'dispatch']),
+  "orderId": zod.string().nullable(),
+  "clientName": zod.string().nullable(),
+  "windowNo": zod.string().nullable(),
+  "displayId": zod.string().nullable(),
+  "pieceKind": zod.union([zod.literal('frame'),zod.literal('glass_shutter'),zod.literal('mesh_shutter'),zod.literal(null)]).nullable(),
+  "pieceNo": zod.number().int().min(1).nullable(),
+  "result": zod.enum(['ready', 'dispatched', 'duplicate', 'blocked_not_ready', 'not_found']),
+  "message": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+}))
+})
+
+
+/**
+ * @summary Close the active truck loading lot
+ */
+export const CloseDispatchLotParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const closeDispatchLotResponsePieceCountMin = 0;
+
+export const closeDispatchLotResponseOrderCountMin = 0;
+
+
+
+
+export const CloseDispatchLotResponse = zod.object({
+  "id": zod.string(),
+  "number": zod.string().nullable(),
+  "status": zod.enum(['active', 'closed']),
+  "startedAt": zod.coerce.date(),
+  "lastScanAt": zod.coerce.date().nullable(),
+  "closedAt": zod.coerce.date().nullable(),
+  "pieceCount": zod.number().int().min(closeDispatchLotResponsePieceCountMin),
+  "orderCount": zod.number().int().min(closeDispatchLotResponseOrderCountMin),
+  "pieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+}))
+})
+
+
+/**
+ * @summary Mark one Ready component as dispatched
+ */
+export const scanDispatchPieceBodyQrPayloadMax = 500;
+
+
+
+export const ScanDispatchPieceBody = zod.object({
+  "qrPayload": zod.string().min(1).max(scanDispatchPieceBodyQrPayloadMax),
+  "scannerRole": zod.enum(['dispatch'])
+})
+
+export const scanDispatchPieceResponseLotOnePieceCountMin = 0;
+
+export const scanDispatchPieceResponseLotOneOrderCountMin = 0;
+
+
+
+
+
+export const ScanDispatchPieceResponse = zod.object({
+  "result": zod.enum(['dispatched', 'duplicate']),
+  "message": zod.string(),
+  "lot": zod.union([zod.object({
+  "id": zod.string(),
+  "number": zod.string().nullable(),
+  "status": zod.enum(['active', 'closed']),
+  "startedAt": zod.coerce.date(),
+  "lastScanAt": zod.coerce.date().nullable(),
+  "closedAt": zod.coerce.date().nullable(),
+  "pieceCount": zod.number().int().min(scanDispatchPieceResponseLotOnePieceCountMin),
+  "orderCount": zod.number().int().min(scanDispatchPieceResponseLotOneOrderCountMin),
+  "pieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+}))
+}),zod.null()]),
+  "piece": zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+})
+})
+
+
+/**
+ * @summary Change a closed dispatch lot number
+ */
+export const UpdateDispatchLotNumberParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const updateDispatchLotNumberBodyNumberMax = 40;
+
+
+
+export const UpdateDispatchLotNumberBody = zod.object({
+  "number": zod.string().min(1).max(updateDispatchLotNumberBodyNumberMax)
+})
+
+export const updateDispatchLotNumberResponsePieceCountMin = 0;
+
+export const updateDispatchLotNumberResponseOrderCountMin = 0;
+
+
+
+
+export const UpdateDispatchLotNumberResponse = zod.object({
+  "id": zod.string(),
+  "number": zod.string().nullable(),
+  "status": zod.enum(['active', 'closed']),
+  "startedAt": zod.coerce.date(),
+  "lastScanAt": zod.coerce.date().nullable(),
+  "closedAt": zod.coerce.date().nullable(),
+  "pieceCount": zod.number().int().min(updateDispatchLotNumberResponsePieceCountMin),
+  "orderCount": zod.number().int().min(updateDispatchLotNumberResponseOrderCountMin),
+  "pieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+}))
+})
+
+
+/**
+ * @summary Get dispatch idle timeout settings
+ */
+export const getDispatchSettingsResponseIdleMinutesMax = 1440;
+
+
+
+export const GetDispatchSettingsResponse = zod.object({
+  "idleMinutes": zod.number().int().min(1).max(getDispatchSettingsResponseIdleMinutesMax),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().nullable()
+})
+
+
+/**
+ * @summary Update the dispatch idle timeout setting
+ */
+export const updateDispatchSettingsBodyIdleMinutesMax = 1440;
+
+
+
+export const UpdateDispatchSettingsBody = zod.object({
+  "idleMinutes": zod.number().int().min(1).max(updateDispatchSettingsBodyIdleMinutesMax)
+})
+
+export const updateDispatchSettingsResponseIdleMinutesMax = 1440;
+
+
+
+export const UpdateDispatchSettingsResponse = zod.object({
+  "idleMinutes": zod.number().int().min(1).max(updateDispatchSettingsResponseIdleMinutesMax),
+  "updatedAt": zod.coerce.date().nullable(),
+  "updatedBy": zod.string().nullable()
+})
 
 
 /**
@@ -2007,6 +2279,9 @@ export const UpdateDispatchOrderStatusParams = zod.object({
 export const UpdateDispatchOrderStatusBody = zod.object({
   "dispatchStatus": zod.enum(['pending_dispatch', 'dispatched', 'delivered'])
 })
+
+
+
 
 export const UpdateDispatchOrderStatusResponse = zod.object({
   "id": zod.string(),
@@ -2038,6 +2313,23 @@ export const UpdateDispatchOrderStatusResponse = zod.object({
   "heightMm": zod.number().nullable(),
   "ready": zod.boolean()
 })),
+  "dispatchedPieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+})),
+  "lastDispatchScanAt": zod.coerce.date().nullable(),
   "dispatchPlanRevision": zod.number().int(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -2064,6 +2356,9 @@ export const UpdateDispatchOrderPlanBody = zod.object({
   "dispatchStatus": zod.enum(['pending_dispatch', 'dispatched', 'delivered'])
 }))
 })
+
+
+
 
 export const UpdateDispatchOrderPlanResponse = zod.object({
   "id": zod.string(),
@@ -2095,6 +2390,23 @@ export const UpdateDispatchOrderPlanResponse = zod.object({
   "heightMm": zod.number().nullable(),
   "ready": zod.boolean()
 })),
+  "dispatchedPieces": zod.array(zod.object({
+  "id": zod.string(),
+  "orderRecordId": zod.string(),
+  "orderId": zod.string(),
+  "clientName": zod.string(),
+  "windowId": zod.string(),
+  "windowNo": zod.string(),
+  "pieceId": zod.string(),
+  "displayId": zod.string(),
+  "pieceKind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
+  "pieceNo": zod.number().int().min(1),
+  "lotId": zod.string().nullable(),
+  "lotNumber": zod.string().nullable(),
+  "scannedAt": zod.coerce.date(),
+  "scannedBy": zod.string()
+})),
+  "lastDispatchScanAt": zod.coerce.date().nullable(),
   "dispatchPlanRevision": zod.number().int(),
   "createdAt": zod.coerce.date(),
   "updatedAt": zod.coerce.date()
@@ -6183,6 +6495,10 @@ export const ListOrderWindowsResponseItem = zod.object({
   "kind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
   "pieceNo": zod.number().int().min(1),
   "status": zod.enum(['pending', 'ready']),
+  "dispatchStatus": zod.enum(['pending', 'dispatched']),
+  "dispatchLotId": zod.string().nullable(),
+  "dispatchedAt": zod.coerce.date().nullable(),
+  "dispatchedBy": zod.string().nullable(),
   "qrPrint": zod.object({
   "status": zod.enum(['pending', 'printed']),
   "printCount": zod.number().int().min(listOrderWindowsResponsePiecesItemQrPrintPrintCountMin),
@@ -6309,6 +6625,10 @@ export const CreateOrderWindowResponse = zod.object({
   "kind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
   "pieceNo": zod.number().int().min(1),
   "status": zod.enum(['pending', 'ready']),
+  "dispatchStatus": zod.enum(['pending', 'dispatched']),
+  "dispatchLotId": zod.string().nullable(),
+  "dispatchedAt": zod.coerce.date().nullable(),
+  "dispatchedBy": zod.string().nullable(),
   "qrPrint": zod.object({
   "status": zod.enum(['pending', 'printed']),
   "printCount": zod.number().int().min(createOrderWindowResponsePiecesItemQrPrintPrintCountMin),
@@ -6711,7 +7031,8 @@ export const UpdateOrderWindowBody = zod.object({
   "glassStatus": zod.enum(['pending', 'partial', 'received']).optional(),
   "pendingReason": zod.string().max(updateOrderWindowBodyPendingReasonMax).nullish(),
   "pieceId": zod.string().optional(),
-  "pieceStatus": zod.enum(['ready']).optional()
+  "pieceStatus": zod.enum(['ready']).optional(),
+  "scannerRole": zod.enum(['ready']).optional()
 })
 
 export const updateOrderWindowResponseGlassShutterCountMin = 0;
@@ -6758,6 +7079,10 @@ export const UpdateOrderWindowResponse = zod.object({
   "kind": zod.enum(['frame', 'glass_shutter', 'mesh_shutter']),
   "pieceNo": zod.number().int().min(1),
   "status": zod.enum(['pending', 'ready']),
+  "dispatchStatus": zod.enum(['pending', 'dispatched']),
+  "dispatchLotId": zod.string().nullable(),
+  "dispatchedAt": zod.coerce.date().nullable(),
+  "dispatchedBy": zod.string().nullable(),
   "qrPrint": zod.object({
   "status": zod.enum(['pending', 'printed']),
   "printCount": zod.number().int().min(updateOrderWindowResponsePiecesItemQrPrintPrintCountMin),

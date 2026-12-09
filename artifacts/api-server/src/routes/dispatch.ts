@@ -13,6 +13,7 @@ import {
   getMongoDb,
   getOrders,
   getOrderWindows,
+  getTruckDispatchLots,
   getPublicUser,
   getUsers,
   type DispatchStatus,
@@ -21,10 +22,11 @@ import {
 } from "../lib/mongo";
 import { randomUUID } from "node:crypto";
 import { isWindowReadyForProduction } from "../lib/window-readiness";
+import { pieceDisplayId } from "../lib/order-qr-printing";
 
 const router = Router();
 
-function requireDispatchPermission(required: "view" | "edit"): RequestHandler {
+export function requireDispatchPermission(required: "view" | "edit"): RequestHandler {
   return (req, res, next) => {
     void getMongoDb()
       .then(async (db) => {
@@ -71,8 +73,34 @@ function dispatchTrackingId(order: OrderDocument, lotId: string | null, code: st
   return sequence ? `${order.orderId}-L${sequence}-${code}` : `${lotId}-${code}`;
 }
 
-function dispatchOrderResponse(order: OrderDocument, windows: OrderWindowDocument[] = []) {
+function dispatchOrderResponse(
+  order: OrderDocument,
+  windows: OrderWindowDocument[] = [],
+  shipmentLotNumbers: Map<string, string> = new Map(),
+) {
   const dispatches = order.dispatches ?? [];
+  const dispatchedPieces = windows.flatMap((window) => (window.pieces ?? [])
+    .filter((piece) => piece.dispatchStatus === "dispatched")
+    .map((piece) => ({
+      id: `${order._id}:${window._id}:${piece.id}`,
+      orderRecordId: order._id,
+      orderId: order.orderId,
+      clientName: order.clientName,
+      windowId: window._id,
+      windowNo: window.windowNo,
+      pieceId: piece.id,
+      displayId: pieceDisplayId(order, window, piece),
+      pieceKind: piece.kind,
+      pieceNo: piece.pieceNo,
+      lotId: piece.dispatchLotId ?? null,
+      lotNumber: piece.dispatchLotId ? shipmentLotNumbers.get(piece.dispatchLotId) ?? null : null,
+      scannedAt: (piece.dispatchedAt ?? window.updatedAt).toISOString(),
+      scannedBy: piece.dispatchedBy ?? "Staff",
+    })));
+  const lastDispatchScanAt = dispatchedPieces
+    .map((piece) => piece.scannedAt)
+    .sort()
+    .at(-1) ?? null;
   return {
     id: order._id,
     orderId: order.orderId,
@@ -100,6 +128,8 @@ function dispatchOrderResponse(order: OrderDocument, windows: OrderWindowDocumen
       heightMm: window.heightMm,
       ready: isWindowReadyForProduction(window),
     })),
+    dispatchedPieces,
+    lastDispatchScanAt,
     dispatchPlanRevision: order.dispatchPlanRevision ?? 0,
     createdAt: order.createdAt.toISOString(),
     updatedAt: order.updatedAt.toISOString(),
@@ -118,13 +148,25 @@ router.get(
     const windows = await getOrderWindows(db)
       .find({ orderRecordId: { $in: orders.map((order) => order._id) }, archivedAt: null })
       .toArray();
+    const truckLots = await getTruckDispatchLots(db).find({}).toArray();
+    const shipmentLotNumbers = new Map(truckLots.map((lot) => [lot._id, lot.lotNumber ?? ""]));
     const windowsByOrder = new Map<string, typeof windows>();
     for (const window of windows) {
       const group = windowsByOrder.get(window.orderRecordId) ?? [];
       group.push(window);
       windowsByOrder.set(window.orderRecordId, group);
     }
-    res.json(ListDispatchOrdersResponse.parse(orders.map((order) => dispatchOrderResponse(order, windowsByOrder.get(order._id) ?? []))));
+    const response = orders.map((order) => dispatchOrderResponse(
+      order,
+      windowsByOrder.get(order._id) ?? [],
+      shipmentLotNumbers,
+    )).sort((left, right) => {
+      const scanDiff = (right.lastDispatchScanAt ? Date.parse(right.lastDispatchScanAt) : 0)
+        - (left.lastDispatchScanAt ? Date.parse(left.lastDispatchScanAt) : 0);
+      if (scanDiff) return scanDiff;
+      return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
+    });
+    res.json(ListDispatchOrdersResponse.parse(response));
   },
 );
 

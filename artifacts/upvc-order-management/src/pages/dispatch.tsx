@@ -11,29 +11,46 @@ import {
   Grid2X2,
   GitBranch,
   List,
+  Loader2,
   MapPin,
   PackageCheck,
+  Pencil,
   QrCode,
   RefreshCw,
+  Save,
   Search,
+  Settings2,
   ShieldCheck,
   Truck,
   X,
 } from 'lucide-react';
 import {
   DispatchStatus,
+  getGetDispatchSettingsQueryKey,
+  getListDispatchLotsQueryKey,
   getListDispatchOrdersQueryKey,
   getListInstallationOrdersQueryKey,
+  useCloseDispatchLot,
+  useGetDispatchSettings,
+  useListDispatchLots,
   useListDispatchOrders,
+  useUpdateDispatchLotNumber,
   useUpdateDispatchOrderPlan,
   useUpdateDispatchOrderStatus,
+  useUpdateDispatchSettings,
 } from '@workspace/api-client-react';
-import type { DispatchOrder, DispatchPlanItem, User } from '@workspace/api-client-react';
+import type { DispatchOrder, DispatchPlanItem, DispatchScanEvent, TruckDispatchLot, User } from '@workspace/api-client-react';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
+import { Input } from '@/components/ui/input';
 import { getDispatchScanUrl } from '@/lib/order-qr';
 import { useToast } from '@/hooks/use-toast';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 
 type StatusValue = (typeof DispatchStatus)[keyof typeof DispatchStatus];
 type SortValue = 'updated-desc' | 'updated-asc' | 'order-id' | 'client';
@@ -110,6 +127,178 @@ function StatusPill({ status }: { status: string }) {
   </span>;
 }
 
+const idleTimeoutSchema = z.object({
+  idleMinutes: z.number().int().min(1, 'Use at least 1 minute.').max(1440, 'Use no more than 1440 minutes.'),
+});
+
+function scanResultLabel(result: DispatchScanEvent['result']) {
+  if (result === 'ready') return 'Ready';
+  if (result === 'dispatched') return 'Dispatched';
+  if (result === 'duplicate') return 'Duplicate ignored';
+  if (result === 'blocked_not_ready') return 'Blocked · not Ready';
+  return 'QR not found';
+}
+
+function DispatchShipmentPanel({ canView, canEdit, user }: { canView: boolean; canEdit: boolean; user: User }) {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const lotsQuery = useListDispatchLots({
+    query: { queryKey: getListDispatchLotsQueryKey(), enabled: canView, refetchInterval: 5000, refetchIntervalInBackground: true },
+  });
+  const settingsQuery = useGetDispatchSettings({
+    query: { queryKey: getGetDispatchSettingsQueryKey(), enabled: canView, refetchInterval: 30_000 },
+  });
+  const updateLotNumber = useUpdateDispatchLotNumber();
+  const closeLotMutation = useCloseDispatchLot();
+  const updateSettings = useUpdateDispatchSettings();
+  const settingsForm = useForm<z.infer<typeof idleTimeoutSchema>>({
+    resolver: zodResolver(idleTimeoutSchema),
+    defaultValues: { idleMinutes: 60 },
+  });
+  const [editingLot, setEditingLot] = useState<TruckDispatchLot | null>(null);
+  const [closingLot, setClosingLot] = useState<TruckDispatchLot | null>(null);
+  const [lotNumberDraft, setLotNumberDraft] = useState('');
+  const isMasterAdmin = user.roleId === 'master-admin';
+  const lots = lotsQuery.data?.lots ?? [];
+  const activeLot = lots.find((lot) => lot.status === 'active') ?? null;
+  const closedLots = lots.filter((lot) => lot.status === 'closed').slice(0, 6);
+  const recentScans = lotsQuery.data?.recentScans ?? [];
+
+  useEffect(() => {
+    if (settingsQuery.data && !settingsForm.formState.isDirty) {
+      settingsForm.reset({ idleMinutes: settingsQuery.data.idleMinutes });
+    }
+  }, [settingsQuery.data, settingsForm, settingsForm.formState.isDirty]);
+
+  const saveSettings = (values: z.infer<typeof idleTimeoutSchema>) => {
+    updateSettings.mutate({ data: values }, {
+      onSuccess: (saved) => {
+        settingsForm.reset({ idleMinutes: saved.idleMinutes });
+        queryClient.setQueryData(getGetDispatchSettingsQueryKey(), saved);
+        void queryClient.invalidateQueries({ queryKey: getListDispatchLotsQueryKey() });
+        toast({ title: 'Dispatch idle timeout saved', description: `Lots close after ${saved.idleMinutes} minutes without a scan.` });
+      },
+      onError: () => toast({ title: 'Dispatch idle timeout could not be saved', variant: 'destructive' }),
+    });
+  };
+
+  const saveLotNumber = () => {
+    if (!editingLot || !lotNumberDraft.trim()) return;
+    updateLotNumber.mutate({ id: editingLot.id, data: { number: lotNumberDraft.trim() } }, {
+      onSuccess: () => {
+        void queryClient.invalidateQueries({ queryKey: getListDispatchLotsQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getListDispatchOrdersQueryKey() });
+        toast({ title: 'Dispatch lot number updated' });
+        setEditingLot(null);
+      },
+      onError: (error) => toast({
+        title: 'Dispatch lot number could not be updated',
+        description: error instanceof Error ? error.message : 'The number may already be in use.',
+        variant: 'destructive',
+      }),
+    });
+  };
+
+  const confirmCloseLot = () => {
+    if (!closingLot) return;
+    closeLotMutation.mutate({ id: closingLot.id }, {
+      onSuccess: (closed) => {
+        void queryClient.invalidateQueries({ queryKey: getListDispatchLotsQueryKey() });
+        void queryClient.invalidateQueries({ queryKey: getListDispatchOrdersQueryKey() });
+        toast({ title: `${closed.number ?? 'Dispatch lot'} closed`, description: 'The next Dispatch scan will start a new loading lot.' });
+        setClosingLot(null);
+      },
+      onError: () => toast({ title: 'Dispatch lot could not be closed', description: 'Refresh the lot list and try again.', variant: 'destructive' }),
+    });
+  };
+
+  return <Card className="border-border/80" data-testid="card-dispatch-shipment-lots">
+    <CardHeader className="pb-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-primary">Truck loading</p>
+          <CardTitle className="mt-1 text-base">Piece-by-piece dispatch lots</CardTitle>
+          <CardDescription className="mt-1 text-xs">One loading lot can include pieces from multiple orders. Close it when loading is done, or let the idle timeout close it.</CardDescription>
+        </div>
+        {isMasterAdmin && canEdit && <Form {...settingsForm}>
+          <form onSubmit={settingsForm.handleSubmit(saveSettings)} className="flex flex-wrap items-end gap-2" data-testid="form-dispatch-idle-timeout">
+            <FormField control={settingsForm.control} name="idleMinutes" render={({ field }) => <FormItem className="w-36">
+              <FormLabel className="text-[10px]">Idle timeout (minutes)</FormLabel>
+              <FormControl><Input type="number" min={1} max={1440} value={field.value} onChange={(event) => field.onChange(Number(event.target.value))} className="h-9" data-testid="input-dispatch-idle-minutes" /></FormControl>
+              <FormMessage />
+            </FormItem>} />
+            <Button type="submit" size="sm" variant="outline" disabled={updateSettings.isPending || !settingsForm.formState.isDirty} data-testid="button-save-dispatch-idle-timeout">
+              {updateSettings.isPending ? <Loader2 size={13} className="animate-spin" /> : <Settings2 size={13} />}
+              Save timeout
+            </Button>
+          </form>
+        </Form>}
+      </div>
+    </CardHeader>
+    <CardContent className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <section className="space-y-3">
+        <div className="rounded-xl border border-primary/20 bg-primary/[.035] p-3" data-testid="status-dispatch-active-lot">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="text-[9px] font-bold uppercase tracking-[0.15em] text-muted-foreground">Active loading lot</p><p className="mt-1 font-display text-lg font-bold">{activeLot ? 'Scanning in progress' : 'Waiting for first dispatch scan'}</p></div>
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${activeLot ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'}`}>{activeLot ? 'Active' : 'No active lot'}</span>
+          </div>
+          {activeLot && <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-muted-foreground">
+            <span>{activeLot.pieceCount} piece{activeLot.pieceCount === 1 ? '' : 's'}</span>
+            <span>{activeLot.orderCount} order{activeLot.orderCount === 1 ? '' : 's'}</span>
+            <span>Last scan {activeLot.lastScanAt ? formatUpdated(activeLot.lastScanAt) : 'not recorded'}</span>
+          </div>}
+          <p className="mt-2 text-[10px] leading-4 text-muted-foreground">The lot closes automatically after {settingsQuery.data?.idleMinutes ?? 60} minutes without a Dispatch scan. Its unique lot number can then be changed.</p>
+          {canEdit && activeLot && <Button type="button" size="sm" variant="outline" className="mt-3 h-8" onClick={() => setClosingLot(activeLot)} data-testid={`button-close-dispatch-lot-${activeLot.id}`}>Close lot and assign number</Button>}
+        </div>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-bold">Recent closed lots</h3><span className="text-[10px] text-muted-foreground">{closedLots.length} shown</span></div>
+          {lotsQuery.isLoading ? <p className="rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">Loading dispatch lots…</p>
+            : closedLots.length ? <div className="space-y-2">{closedLots.map((lot) => <div key={lot.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 px-3 py-2" data-testid={`row-dispatch-lot-${lot.id}`}>
+              <div className="min-w-0"><p className="truncate font-mono text-xs font-bold">{lot.number}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{lot.pieceCount} pieces · {lot.orderCount} orders · closed {lot.closedAt ? formatUpdated(lot.closedAt) : 'time unavailable'}</p></div>
+              {canEdit && <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => { setEditingLot(lot); setLotNumberDraft(lot.number ?? ''); }} data-testid={`button-edit-dispatch-lot-${lot.id}`}><Pencil size={12} /> Edit number</Button>}
+            </div>)}</div> : <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">A closed lot and its number will appear here after the first idle timeout.</p>}
+        </div>
+      </section>
+      <section className="space-y-2">
+        <div className="flex items-center justify-between gap-2"><h3 className="text-xs font-bold">Recent scan activity</h3><span className="text-[10px] text-muted-foreground">Latest {recentScans.length}</span></div>
+        {recentScans.length ? <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-xl border border-border/70 p-2">
+          {recentScans.slice(0, 12).map((scan) => <div key={scan.id} className="flex items-start justify-between gap-3 rounded-lg bg-muted/20 px-2.5 py-2" data-testid={`row-dispatch-scan-${scan.id}`}>
+            <div className="min-w-0"><p className="truncate font-mono text-[11px] font-semibold">{scan.displayId || 'Unrecognized QR'}</p><p className="mt-0.5 truncate text-[10px] text-muted-foreground">{scan.stationRole === 'ready' ? 'Ready scanner' : 'Dispatch scanner'} · {scan.scannedBy}{scan.orderId ? ` · ${scan.orderId}` : ''}</p></div>
+            <div className="shrink-0 text-right"><p className={`text-[10px] font-bold ${scan.result === 'dispatched' || scan.result === 'ready' ? 'text-emerald-700' : 'text-amber-800'}`}>{scanResultLabel(scan.result)}</p><p className="mt-0.5 text-[9px] text-muted-foreground">{formatUpdated(scan.scannedAt)}</p></div>
+          </div>)}
+        </div> : <p className="rounded-lg border border-dashed border-border p-3 text-xs text-muted-foreground">Ready and Dispatch scans will be recorded here with the scanned piece, time, and staff member.</p>}
+      </section>
+    </CardContent>
+    <Dialog open={Boolean(closingLot)} onOpenChange={(open) => { if (!open) setClosingLot(null); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Close this loading lot?</DialogTitle><DialogDescription>{closingLot ? `This lot has ${closingLot.pieceCount} pieces across ${closingLot.orderCount} orders. It will receive a unique lot number, and the next scan will start a new lot.` : 'Close the active loading lot.'}</DialogDescription></DialogHeader>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setClosingLot(null)}>Keep scanning</Button><Button type="button" disabled={!closingLot || closeLotMutation.isPending} onClick={confirmCloseLot} data-testid="button-confirm-close-dispatch-lot">{closeLotMutation.isPending ? <Loader2 className="animate-spin" size={14} /> : <PackageCheck size={14} />} Close lot</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <Dialog open={Boolean(editingLot)} onOpenChange={(open) => { if (!open) setEditingLot(null); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Change dispatch lot number</DialogTitle><DialogDescription>{editingLot ? `This closed lot contains ${editingLot.pieceCount} pieces across ${editingLot.orderCount} orders. Lot numbers must remain unique.` : 'Choose a unique lot number.'}</DialogDescription></DialogHeader>
+        <label className="space-y-1.5 text-xs font-semibold" htmlFor="dispatch-lot-number">Lot number<Input id="dispatch-lot-number" value={lotNumberDraft} onChange={(event) => setLotNumberDraft(event.target.value)} maxLength={40} data-testid="input-dispatch-lot-number" /></label>
+        <DialogFooter><Button type="button" variant="outline" onClick={() => setEditingLot(null)}>Cancel</Button><Button type="button" disabled={!lotNumberDraft.trim() || updateLotNumber.isPending} onClick={saveLotNumber} data-testid="button-save-dispatch-lot-number">{updateLotNumber.isPending ? <Loader2 className="animate-spin" size={14} /> : <Save size={14} />} Save lot number</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </Card>;
+}
+
+function DispatchedPieceSummary({ order }: { order: DispatchOrder }) {
+  if (!order.dispatchedPieces.length) return null;
+  return <details className="mt-2 rounded-lg border border-emerald-200/70 bg-emerald-50/45 px-2.5 py-2" data-testid={`details-dispatched-pieces-${order.id}`}>
+    <summary className="cursor-pointer list-none text-[10px] font-bold text-emerald-800" data-testid={`summary-dispatched-pieces-${order.id}`}>
+      {order.dispatchedPieces.length} piece{order.dispatchedPieces.length === 1 ? '' : 's'} scanned at Dispatch
+    </summary>
+    <div className="mt-2 space-y-1 border-t border-emerald-200/60 pt-2">
+      {order.dispatchedPieces.map((piece) => <div key={piece.id} className="flex flex-wrap items-center justify-between gap-2 text-[10px]" data-testid={`text-dispatched-piece-${piece.id}`}>
+        <span className="font-mono font-semibold">{piece.displayId}</span><span className="text-muted-foreground">{piece.lotNumber || 'Active lot'} · {piece.scannedBy}</span>
+      </div>)}
+    </div>
+  </details>;
+}
+
 function DispatchGridCard({ order, canViewOrderHub, canEdit, busy, onShowQr, onUpdate }: {
   order: DispatchOrder;
   canViewOrderHub: boolean;
@@ -133,6 +322,7 @@ function DispatchGridCard({ order, canViewOrderHub, canEdit, busy, onShowQr, onU
       <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Order lifecycle</p>
       <span className={`mt-2 inline-flex w-fit rounded-md px-2 py-1 text-[10px] font-semibold ${orderTone(order.orderStatus)}`} data-testid={`status-order-${order.id}`}>{ORDER_STATUS_LABELS[order.orderStatus] || order.orderStatus.replaceAll('_', ' ')}</span>
     </div>
+    <DispatchedPieceSummary order={order} />
     <div className="mt-3 text-[10px] text-muted-foreground"><span className="font-bold uppercase tracking-wider">Updated</span><span className="ml-2" title={formatUpdated(order.updatedAt)}>{formatUpdated(order.updatedAt)}</span></div>
     <div className="mt-auto flex items-center justify-end gap-1.5 border-t border-border/60 pt-4">
       <Button type="button" variant="outline" size="sm" className="h-8 px-2 text-[10px]" onClick={onShowQr} aria-label={`Show QR for ${order.orderId}`} data-testid={`button-show-qr-${order.id}`}><QrCode size={13} /><span className="hidden sm:inline">QR</span></Button>
@@ -330,7 +520,7 @@ export default function DispatchPage({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const ordersQuery = useListDispatchOrders({
-    query: { queryKey: getListDispatchOrdersQueryKey(), enabled: canView },
+    query: { queryKey: getListDispatchOrdersQueryKey(), enabled: canView, refetchInterval: 5000, refetchIntervalInBackground: true },
   });
   const updateStatus = useUpdateDispatchOrderStatus();
   const updatePlan = useUpdateDispatchOrderPlan();
@@ -367,6 +557,9 @@ export default function DispatchPage({ user }: { user: User }) {
       if (sort === 'updated-asc') return new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
       if (sort === 'order-id') return a.orderId.localeCompare(b.orderId, undefined, { numeric: true, sensitivity: 'base' });
       if (sort === 'client') return a.clientName.localeCompare(b.clientName, undefined, { sensitivity: 'base' });
+      const scanDiff = (b.lastDispatchScanAt ? Date.parse(b.lastDispatchScanAt) : 0)
+        - (a.lastDispatchScanAt ? Date.parse(a.lastDispatchScanAt) : 0);
+      if (scanDiff) return scanDiff;
       return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
     });
   }, [orders, search, statusFilter, sort]);
@@ -411,10 +604,12 @@ export default function DispatchPage({ user }: { user: User }) {
             <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">Find live orders quickly, confirm their delivery state, and keep dispatch separate from the production lifecycle.</p>
           </div>
           {canView && <Link href="/order-scanner?flow=dispatch" className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-primary px-4 text-xs font-bold text-primary-foreground shadow-sm transition hover:-translate-y-0.5 hover:shadow-md" data-testid="link-dispatch-scanner">
-            <QrCode size={15} /> Scan order QR <ArrowRight size={14} className="opacity-70" />
+            <QrCode size={15} /> Open piece scanner <ArrowRight size={14} className="opacity-70" />
           </Link>}
         </div>
       </section>
+
+      {canView && <DispatchShipmentPanel canView={canView} canEdit={canEdit} user={user} />}
 
       <section aria-label="Dispatch totals" className="grid grid-cols-3 gap-2 sm:gap-3">
         {STATUS_OPTIONS.map((option, index) => {
@@ -490,6 +685,7 @@ export default function DispatchPage({ user }: { user: User }) {
                   <div className="min-w-0"><p className="font-mono text-sm font-bold text-primary">{order.orderId}</p><p className="mt-1 text-xs font-semibold">{order.clientName} <span className="text-muted-foreground">· {order.locationName}</span></p></div>
                   <div className="flex items-center gap-2"><StatusPill status={order.dispatchStatus} /><Button type="button" size="sm" variant="outline" disabled={!canEdit || updatePlan.isPending} onClick={() => setActiveOrder(order)}>{canEdit ? 'Manage dispatches' : 'View'}</Button></div>
                 </div>
+                 <DispatchedPieceSummary order={order} />
                 <div className="ml-2 mt-3 space-y-2 border-l-2 border-primary/20 pl-4">
                   {[...batches].sort(([left], [right]) => Number(left.slice(1)) - Number(right.slice(1))).map(([code, records]) => <section key={code} className="rounded-lg bg-muted/25 p-3" data-testid={`tree-dispatch-batch-${code}`}>
                     <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Dispatch batch {code} · {records.length} lot{records.length === 1 ? '' : 's'}</p>
@@ -508,6 +704,7 @@ export default function DispatchPage({ user }: { user: User }) {
                 ? <Link href={`/order-status/${encodeURIComponent(order.id)}`} className="w-fit font-mono text-[13px] font-bold tracking-tight text-primary underline-offset-4 hover:underline" data-testid={`link-order-status-${order.id}`}>{order.orderId}</Link>
                 : <span className="w-fit font-mono text-[13px] font-bold tracking-tight text-foreground" data-testid={`order-id-${order.id}`}>{order.orderId}</span>}
               <p className="mt-1 truncate text-xs font-semibold text-foreground">{order.clientName}</p>
+              <DispatchedPieceSummary order={order} />
             </div>
             <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"><MapPin size={14} className="shrink-0 text-primary/70" /><span className="truncate">{order.locationName}</span></div>
             <div className="flex flex-wrap items-center gap-2"><span className="text-[9px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">Dispatch</span><StatusPill status={order.dispatchStatus} /></div>
@@ -527,7 +724,7 @@ export default function DispatchPage({ user }: { user: User }) {
           </div>}
         </div>
         {!ordersQuery.isLoading && !ordersQuery.isError && orders.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-3 text-[10px] text-muted-foreground">
-          <span>Updated records are shown first by default.</span><span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-primary" /> {filteredOrders.length} {filteredOrders.length === 1 ? 'record' : 'records'} in view</span>
+          <span>Orders with the most recent Dispatch piece scans appear first by default.</span><span className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-primary" /> {filteredOrders.length} {filteredOrders.length === 1 ? 'record' : 'records'} in view</span>
         </div>}
       </section>
     </div>

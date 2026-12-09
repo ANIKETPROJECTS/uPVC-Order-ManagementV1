@@ -47,7 +47,7 @@ import {
   UploadQuotationConfirmationDocumentResponse,
 } from "@workspace/api-zod";
 import {
-  getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getMeasurementVersions, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments,
+  getMongoDb, getOrderActivity, getOrderDocumentCategories, getOrderDocumentMetadata, getConfirmationRecords, getCounters, getQuotations, getMeasurementRecords, getMeasurementVersions, getOrderDocumentsBucket, getOrderPaymentFlags, getOrderPayments, getDispatchScanEvents,
   getOrderRefunds, getOrders, getOrderWindows, getGlassTrackingOrders, getGlassTrackingWorkbookImports, getQuotationRateSubmissions, getPublicUser, getUsers, type DocumentCategory, type MeasurementRecordDocument, type OrderDocument, type OrderWindowDocument, type OrderWindowPieceDocument,
   getQrPrintJobs, getQrStickerSettings, getQrStickerSettingsAudit, type QrPrintJobDocument, type QrPrintJobPieceDocument,
   type ConfirmationRecordDocument, type ConfirmationRecordRevision,
@@ -236,6 +236,10 @@ const windowResponse = (w: OrderWindowDocument, order?: OrderDocument, pieceCoun
   pieces: windowPieces(w).map((piece) => ({
     ...piece,
     displayId: order ? pieceDisplayId(order, w, piece) : piece.id,
+    dispatchStatus: piece.dispatchStatus ?? "pending",
+    dispatchLotId: piece.dispatchLotId ?? null,
+    dispatchedAt: piece.dispatchedAt?.toISOString() ?? null,
+    dispatchedBy: piece.dispatchedBy ?? null,
     qrPrint: (() => {
       const { lastPrintJobId: _lastPrintJobId, ...state } = piece.qrPrint ?? {
         status: "printed" as const, printCount: 0, firstPrintedAt: null, lastPrintedAt: null, lastPrintedBy: null,
@@ -2131,8 +2135,25 @@ router.post("/orders/:id/windows/mark-all-ready", async (req, res): Promise<void
 router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> => {
   const p = UpdateOrderWindowParams.safeParse(req.params), b = UpdateOrderWindowBody.safeParse(req.body); if (!p.success) { res.status(400).json({ error: p.error.message }); return; } if (!b.success) { res.status(400).json({ error: b.error.message }); return; }
   const actor = await context(req, res); if (!actor) return;
-  const db = await getMongoDb(); const old = await getOrderWindows(db).findOne({ _id: p.data.windowId, orderRecordId: p.data.id, archivedAt: null }); if (!old) { res.status(404).json({ error: "Window not found." }); return; }
+  const db = await getMongoDb(); const old = await getOrderWindows(db).findOne({ _id: p.data.windowId, orderRecordId: p.data.id, archivedAt: null });
+  if (!old) {
+    if (b.data.pieceId && b.data.pieceStatus && b.data.scannerRole === "ready") {
+      const order = await getOrders(db).findOne({ _id: p.data.id });
+      const scannedAt = new Date();
+      await getDispatchScanEvents(db).insertOne({
+        _id: randomUUID(), lotId: null, stationRole: "ready", orderRecordId: p.data.id,
+        orderId: order?.orderId ?? null, clientName: order?.clientName ?? null,
+        windowId: p.data.windowId, windowNo: null, pieceId: b.data.pieceId,
+        displayId: b.data.pieceId, pieceKind: null, pieceNo: null,
+        result: "not_found", message: "Window not found.", scannedAt,
+        scannedById: actor.id, scannedBy: actor.name, scannedByName: actor.name,
+      });
+    }
+    res.status(404).json({ error: "Window not found." });
+    return;
+  }
   if (b.data.pieceId && b.data.pieceStatus) {
+    if (b.data.scannerRole !== "ready") { res.status(403).json({ error: "This device is not configured as the Ready scanner." }); return; }
     const pieces = windowPieces(old);
     const piece = pieces.find((item) => item.id === b.data.pieceId
       || Boolean(old.lotId && matchesProjectPieceId(
@@ -2142,9 +2163,24 @@ router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> =>
         item.kind,
         item.pieceNo,
       )));
-    if (!piece) { res.status(404).json({ error: "Piece QR does not belong to this window." }); return; }
+    if (!piece) {
+      const order = await getOrders(db).findOne({ _id: p.data.id });
+      const scannedAt = new Date();
+      await getDispatchScanEvents(db).insertOne({
+        _id: randomUUID(), lotId: null, stationRole: "ready", orderRecordId: p.data.id,
+        orderId: order?.orderId ?? null, clientName: order?.clientName ?? null,
+        windowId: old._id, windowNo: old.windowNo, pieceId: b.data.pieceId,
+        displayId: b.data.pieceId, pieceKind: null, pieceNo: null,
+        result: "not_found", message: "Piece QR does not belong to this window.", scannedAt,
+        scannedById: actor.id, scannedBy: actor.name, scannedByName: actor.name,
+      });
+      res.status(404).json({ error: "Piece QR does not belong to this window." });
+      return;
+    }
     if (!(piece.kind === "glass_shutter" ? requireModuleEdit(actor, res, "glass-procurement") : requireModuleEdit(actor, res, "window-readiness"))) return;
+    const wasReady = piece.status === "ready";
     piece.status = b.data.pieceStatus;
+    piece.dispatchStatus ??= "pending";
     const frames = pieces.filter((item) => item.kind === "frame");
     const glass = pieces.filter((item) => item.kind === "glass_shutter");
     const mesh = pieces.filter((item) => item.kind === "mesh_shutter");
@@ -2154,11 +2190,32 @@ router.patch("/orders/:id/windows/:windowId", async (req, res): Promise<void> =>
       ? "ready"
       : shutterPieces.every((item) => item.status === "ready") ? "ready" : shutterPieces.some((item) => item.status === "ready") ? "in_progress" : "pending";
     const glassStatus: OrderWindowDocument["glassStatus"] = glass.length > 0 && glass.every((item) => item.status === "ready") ? "received" : glass.some((item) => item.status === "ready") ? "partial" : "pending";
-    const updates = { pieces, frameStatus, shutterStatus, glassStatus, glassShutterReadyCount: glass.filter((item) => item.status === "ready").length, meshShutterReadyCount: mesh.filter((item) => item.status === "ready").length, updatedAt: new Date(), updatedBy: actor.id };
+    const scannedAt = new Date();
+    const updates = { pieces, frameStatus, shutterStatus, glassStatus, glassShutterReadyCount: glass.filter((item) => item.status === "ready").length, meshShutterReadyCount: mesh.filter((item) => item.status === "ready").length, updatedAt: scannedAt, updatedBy: actor.id };
     await getOrderWindows(db).updateOne({ _id: old._id }, { $set: updates });
     const updated = await getOrderWindows(db).findOne({ _id: old._id });
-    await event(p.data.id, actor, "window.piece.ready", `Marked ${piece.kind.replaceAll("_", " ")} ${piece.pieceNo} ready for ${old.windowNo}.`);
     const order = await getOrders(db).findOne({ _id: p.data.id });
+    await getDispatchScanEvents(db).insertOne({
+      _id: randomUUID(),
+      lotId: piece.dispatchLotId ?? null,
+      stationRole: "ready",
+      orderRecordId: p.data.id,
+      orderId: order?.orderId ?? null,
+      clientName: order?.clientName ?? null,
+      windowId: old._id,
+      windowNo: old.windowNo,
+      pieceId: piece.id,
+      displayId: pieceDisplayId(order ?? { orderId: p.data.id, clientType: null }, old, piece),
+      pieceKind: piece.kind,
+      pieceNo: piece.pieceNo,
+      result: wasReady ? "duplicate" : "ready",
+      message: wasReady ? "This piece was already Ready." : "Piece marked Ready.",
+      scannedAt,
+      scannedById: actor.id,
+      scannedBy: actor.name,
+      scannedByName: actor.name,
+    });
+    await event(p.data.id, actor, "window.piece.ready", `Marked ${piece.kind.replaceAll("_", " ")} ${piece.pieceNo} ready for ${old.windowNo}.`);
     res.json(UpdateOrderWindowResponse.parse(windowResponse(updated!, order ?? undefined)));
     return;
   }

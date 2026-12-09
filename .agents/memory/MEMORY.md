@@ -28,7 +28,7 @@
 - [Standalone MongoDB support](standalone-mongo.md) — the connected MongoDB is standalone; Installation writes must not require replica-set transactions.
 - [Order-only client edits and site addresses](order-site-addresses.md) — keep client-detail edits on the order snapshot; the shared profile and other orders stay unchanged.
 - [Map-provider cost constraint](map-provider-cost.md) — avoid billable map APIs; explain that third-party free-service availability cannot be guaranteed for life.
-- [Dispatch plan model](dispatch-plan-model.md) — keep lot-level dispatches embedded in the order and aggregate status for downstream delivery flows.
+- [Dispatch plan model](dispatch-plan-model.md) — separate order-scoped project lots from cross-order truck lots; dispatch windows only after every piece is scanned.
 - [Order detail window tracking](order-detail-window-tracking.md) — treat unmentioned glass/mesh shutter counts as N/A, not pending, while preserving per-piece tracking for counted shutters.
 - [QR sticker printing](qr-sticker-printing.md) — print sharp vector QR labels in cuttable A4 grids while preserving each label’s configured physical size.
 - [Project vs. retail order scope](project-retail-order-scope.md) — project-only lot features must not alter retail order screens or behavior.

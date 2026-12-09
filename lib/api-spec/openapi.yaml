@@ -1101,6 +1101,149 @@ paths:
           description: Sign in required
         "403":
           description: Dispatch view access required
+  /dispatch/lots:
+    get:
+      operationId: listDispatchLots
+      tags: [dispatch]
+      summary: List active and closed truck dispatch lots
+      responses:
+        "200":
+          description: Recent truck dispatch lots, scan history, and idle timeout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchLotListResponse"
+        "401":
+          description: Sign in required
+        "403":
+          description: Dispatch view access required
+  /dispatch/lots/{id}/close:
+    post:
+      operationId: closeDispatchLot
+      tags: [dispatch]
+      summary: Close the active truck loading lot
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Closed truck dispatch lot with its assigned number
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TruckDispatchLot"
+        "401":
+          description: Sign in required
+        "403":
+          description: Dispatch edit access required
+        "404":
+          description: Active dispatch lot not found
+        "409":
+          description: Dispatch lot was already closed
+  /dispatch/scans:
+    post:
+      operationId: scanDispatchPiece
+      tags: [dispatch]
+      summary: Mark one Ready component as dispatched
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispatchPieceScanInput"
+      responses:
+        "200":
+          description: Piece dispatched or duplicate scan ignored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchPieceScanResult"
+        "400":
+          description: Invalid piece QR
+        "401":
+          description: Sign in required
+        "403":
+          description: Dispatch edit access required
+        "404":
+          description: Order, window, or piece not found
+        "409":
+          description: Piece is not Ready for dispatch
+  /dispatch/lots/{id}/number:
+    patch:
+      operationId: updateDispatchLotNumber
+      tags: [dispatch]
+      summary: Change a closed dispatch lot number
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispatchLotNumberInput"
+      responses:
+        "200":
+          description: Updated dispatch lot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TruckDispatchLot"
+        "400":
+          description: Invalid lot number
+        "401":
+          description: Sign in required
+        "403":
+          description: Dispatch edit access required
+        "404":
+          description: Closed dispatch lot not found
+        "409":
+          description: Lot number is already in use
+  /dispatch/settings:
+    get:
+      operationId: getDispatchSettings
+      tags: [dispatch]
+      summary: Get dispatch idle timeout settings
+      responses:
+        "200":
+          description: Current dispatch idle timeout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchIdleSettings"
+        "401":
+          description: Sign in required
+        "403":
+          description: Dispatch view access required
+    put:
+      operationId: updateDispatchSettings
+      tags: [dispatch]
+      summary: Update the dispatch idle timeout setting
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DispatchIdleSettingsInput"
+      responses:
+        "200":
+          description: Saved dispatch idle timeout
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DispatchIdleSettings"
+        "400":
+          description: Invalid idle timeout
+        "401":
+          description: Sign in required
+        "403":
+          description: Master Admin access required
   /dispatch/orders/{id}/status:
     patch:
       operationId: updateDispatchOrderStatus
@@ -4577,6 +4720,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DispatchWindow"
+        dispatchedPieces:
+          type: array
+          items:
+            $ref: "#/components/schemas/DispatchScannedPiece"
+        lastDispatchScanAt:
+          type: ["string", "null"]
+          format: date-time
         dispatchPlanRevision:
           type: integer
         createdAt:
@@ -4585,7 +4735,7 @@ components:
         updatedAt:
           type: string
           format: date-time
-      required: [id, orderId, clientName, locationName, clientType, orderStatus, dispatchStatus, lots, dispatches, windows, dispatchPlanRevision, createdAt, updatedAt]
+      required: [id, orderId, clientName, locationName, clientType, orderStatus, dispatchStatus, lots, dispatches, windows, dispatchedPieces, lastDispatchScanAt, dispatchPlanRevision, createdAt, updatedAt]
     DispatchLot:
       type: object
       properties:
@@ -4667,6 +4817,118 @@ components:
         dispatchStatus:
           $ref: "#/components/schemas/DispatchStatus"
       required: [dispatchStatus]
+    DispatchScannedPiece:
+      type: object
+      properties:
+        id: { type: string }
+        orderRecordId: { type: string }
+        orderId: { type: string }
+        clientName: { type: string }
+        windowId: { type: string }
+        windowNo: { type: string }
+        pieceId: { type: string }
+        displayId: { type: string }
+        pieceKind:
+          type: string
+          enum: [frame, glass_shutter, mesh_shutter]
+        pieceNo: { type: integer, minimum: 1 }
+        lotId: { type: ["string", "null"] }
+        lotNumber: { type: ["string", "null"] }
+        scannedAt: { type: string, format: date-time }
+        scannedBy: { type: string }
+      required: [id, orderRecordId, orderId, clientName, windowId, windowNo, pieceId, displayId, pieceKind, pieceNo, lotId, lotNumber, scannedAt, scannedBy]
+    TruckDispatchLot:
+      type: object
+      properties:
+        id: { type: string }
+        number: { type: ["string", "null"] }
+        status:
+          type: string
+          enum: [active, closed]
+        startedAt: { type: string, format: date-time }
+        lastScanAt: { type: ["string", "null"], format: date-time }
+        closedAt: { type: ["string", "null"], format: date-time }
+        pieceCount: { type: integer, minimum: 0 }
+        orderCount: { type: integer, minimum: 0 }
+        pieces:
+          type: array
+          items:
+            $ref: "#/components/schemas/DispatchScannedPiece"
+      required: [id, number, status, startedAt, lastScanAt, closedAt, pieceCount, orderCount, pieces]
+    DispatchScanEvent:
+      type: object
+      properties:
+        id: { type: string }
+        lotId: { type: ["string", "null"] }
+        stationRole:
+          type: string
+          enum: [ready, dispatch]
+        orderId: { type: ["string", "null"] }
+        clientName: { type: ["string", "null"] }
+        windowNo: { type: ["string", "null"] }
+        displayId: { type: ["string", "null"] }
+        pieceKind:
+          type: ["string", "null"]
+          enum: [frame, glass_shutter, mesh_shutter, null]
+        pieceNo: { type: ["integer", "null"], minimum: 1 }
+        result:
+          type: string
+          enum: [ready, dispatched, duplicate, blocked_not_ready, not_found]
+        message: { type: ["string", "null"] }
+        scannedAt: { type: string, format: date-time }
+        scannedBy: { type: string }
+      required: [id, lotId, stationRole, orderId, clientName, windowNo, displayId, pieceKind, pieceNo, result, message, scannedAt, scannedBy]
+    DispatchLotListResponse:
+      type: object
+      properties:
+        lots:
+          type: array
+          items:
+            $ref: "#/components/schemas/TruckDispatchLot"
+        recentScans:
+          type: array
+          items:
+            $ref: "#/components/schemas/DispatchScanEvent"
+      required: [lots, recentScans]
+    DispatchPieceScanInput:
+      type: object
+      properties:
+        qrPayload: { type: string, minLength: 1, maxLength: 500 }
+        scannerRole:
+          type: string
+          enum: [dispatch]
+      required: [qrPayload, scannerRole]
+    DispatchPieceScanResult:
+      type: object
+      properties:
+        result:
+          type: string
+          enum: [dispatched, duplicate]
+        message: { type: string }
+        lot:
+          anyOf:
+            - $ref: "#/components/schemas/TruckDispatchLot"
+            - type: "null"
+        piece:
+          $ref: "#/components/schemas/DispatchScannedPiece"
+      required: [result, message, lot, piece]
+    DispatchLotNumberInput:
+      type: object
+      properties:
+        number: { type: string, minLength: 1, maxLength: 40 }
+      required: [number]
+    DispatchIdleSettings:
+      type: object
+      properties:
+        idleMinutes: { type: integer, minimum: 1, maximum: 1440 }
+        updatedAt: { type: ["string", "null"], format: date-time }
+        updatedBy: { type: ["string", "null"] }
+      required: [idleMinutes, updatedAt, updatedBy]
+    DispatchIdleSettingsInput:
+      type: object
+      properties:
+        idleMinutes: { type: integer, minimum: 1, maximum: 1440 }
+      required: [idleMinutes]
     DispatchOrderList:
       type: array
       items:
@@ -5291,9 +5553,19 @@ components:
         status:
           type: string
           enum: [pending, ready]
+        dispatchStatus:
+          type: string
+          enum: [pending, dispatched]
+        dispatchLotId:
+          type: ["string", "null"]
+        dispatchedAt:
+          type: ["string", "null"]
+          format: date-time
+        dispatchedBy:
+          type: ["string", "null"]
         qrPrint:
           $ref: "#/components/schemas/QrPrintState"
-      required: [id, displayId, kind, pieceNo, status, qrPrint]
+      required: [id, displayId, kind, pieceNo, status, dispatchStatus, dispatchLotId, dispatchedAt, dispatchedBy, qrPrint]
     QrPrintState:
       type: object
       properties:
@@ -5668,6 +5940,9 @@ components:
         pieceId:
           type: string
         pieceStatus:
+          type: string
+          enum: [ready]
+        scannerRole:
           type: string
           enum: [ready]
     OrderWindowList:
