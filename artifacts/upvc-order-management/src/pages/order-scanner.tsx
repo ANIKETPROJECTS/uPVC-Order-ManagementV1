@@ -333,10 +333,16 @@ export default function OrderScannerPage({ user }: { user: User }) {
               />
             </div>
             {error && (
-              <Alert variant={error.kind === 'qr' ? 'destructive' : 'default'} data-testid="status-scanner-result">
-                {error.kind === 'status' ? <CircleCheck size={18} /> : <CircleAlert size={18} />}
+              <Alert
+                variant={error.kind === 'qr' ? 'destructive' : 'default'}
+                className={error.kind === 'status' ? 'border-emerald-600/40 bg-emerald-50 dark:bg-emerald-950/30' : undefined}
+                data-testid="status-scanner-result"
+              >
+                {error.kind === 'status'
+                  ? <CircleCheck size={18} className="text-emerald-700 dark:text-emerald-300" />
+                  : <CircleAlert size={18} />}
                 <AlertTitle>
-                  {error.kind === 'status' ? 'Scan recorded' : error.kind === 'qr' ? 'Scan blocked or QR not recognized' : 'Scanner unavailable'}
+                  {error.kind === 'status' ? 'Scan successful' : error.kind === 'qr' ? 'Scan blocked or QR not recognized' : 'Scanner unavailable'}
                 </AlertTitle>
                 <AlertDescription>{error.message}</AlertDescription>
               </Alert>
