@@ -1129,18 +1129,17 @@ function WindowsPanel({ orderId, user, allowMultiple = false }: { orderId: strin
         {query.isLoading ? <div className="space-y-3" data-testid="state-windows-loading">{[1, 2, 3].map((item) => <div key={item} className="h-16 animate-pulse rounded-xl bg-muted/55" />)}</div>
           : query.isError ? <InlineError onRetry={() => void query.refetch()} label="Windows could not be loaded." testId="state-windows-error" />
             : windows.length === 0 ? <ZeroState icon={Wrench} title="No window records yet" description={canMeasure ? 'Add the first opening to begin the manufacturing register.' : 'No window records have been persisted for this order.'} testId="state-windows-empty" />
-              : <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-xs">
+              : <div className="overflow-x-auto"><table className="w-full min-w-[880px] text-left text-xs">
                 <thead><tr className="border-b border-border/70 text-[10px] uppercase tracking-[0.13em] text-muted-foreground">
-                  <th className="px-3 py-3">Window</th><th className="px-3 py-3">Dimensions</th><th className="px-3 py-3">Area</th><th className="px-3 py-3">Frame</th><th className="px-3 py-3">Shutter</th><th className="px-3 py-3">Glass</th><th className="px-3 py-3">Dispatch progress</th><th className="px-3 py-3 text-right">Actions</th>
+                  <th className="px-3 py-3">Window</th><th className="px-3 py-3">Dimensions</th><th className="px-3 py-3">Area</th><th className="px-3 py-3">Frame</th><th className="px-3 py-3">Shutter</th><th className="px-3 py-3">Glass</th><th className="px-3 py-3 text-right">Actions</th>
                 </tr></thead>
                 <tbody>{orderedWindows.map((item) => <tr key={item.id} className="group border-b border-border/50 last:border-0" data-testid={`row-window-${item.id}`}>
                   <td className="px-3 py-3"><p className="font-semibold" data-testid={`text-window-no-${item.id}`}>{item.windowNo}</p><p className="mt-1 text-[11px] text-muted-foreground">{item.windowType || 'Type pending'}</p>{item.pendingReason && <p className="mt-1 max-w-[180px] truncate text-[10px] text-amber-700" title={item.pendingReason}>{item.pendingReason}</p>}</td>
                   <td className="px-3 py-3 font-mono text-[11px]">{item.widthMm === null || item.heightMm === null ? 'Measurements pending' : `${item.widthMm} × ${item.heightMm} mm`}</td>
                   <td className="px-3 py-3 font-mono">{item.sqFt === null ? '—' : `${item.sqFt.toFixed(2)} sq ft`}</td>
-                  <td className="px-3 py-3"><ReadinessPill value={item.frameStatus} /><PieceStatusList pieces={item.pieces.filter((piece) => piece.kind === 'frame')} /></td>
+                  <td className="px-3 py-3"><ReadinessPill value={dispatchAwareStatus(item.frameStatus, item.pieces.filter((piece) => piece.kind === 'frame'))} /><PieceStatusList pieces={item.pieces.filter((piece) => piece.kind === 'frame')} /></td>
                   <td className="px-3 py-3"><WindowShutterStatus window={item} /></td>
-                  <td className="px-3 py-3"><GlassPill value={item.glassStatus} /></td>
-                  <td className="px-3 py-3"><WindowDispatchStatus window={item} /></td>
+                  <td className="px-3 py-3"><GlassPill value={dispatchAwareStatus(item.glassStatus, item.pieces.filter((piece) => piece.kind === 'glass_shutter'))} /></td>
                   <td className="px-3 py-3"><div className="flex justify-end gap-1"><Button type="button" size="sm" variant="outline" onClick={() => setViewingWindow(item)} data-testid={`button-view-window-${item.id}`}><Eye size={13} /> View</Button><Button variant="ghost" size="icon" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100" disabled={!canMeasure && !hasPermission(user, 'window-readiness') && !hasPermission(user, 'glass-procurement')} onClick={() => { setEditingWindow(item); setDialogOpen(true); }} data-testid={`button-edit-window-${item.id}`}><Pencil size={14} /></Button>{canMeasure && <Button type="button" variant="ghost" size="icon" aria-label={`Delete window ${item.windowNo}`} title={`Delete window ${item.windowNo}`} className="text-destructive opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 hover:text-destructive" disabled={deleteWindow.isPending || deleteExtractedWindows.isPending} onClick={() => removeWindow(item)} data-testid={`button-delete-window-${item.id}`}><Trash2 size={14} /></Button>}</div></td>
                 </tr>)}</tbody>
               </table></div>}
@@ -1350,14 +1349,6 @@ function windowDispatchProgress(window: OrderWindow) {
   return dispatched === total ? 'Dispatched' : `${dispatched} of ${total} dispatched`;
 }
 
-function WindowDispatchStatus({ window }: { window: OrderWindow }) {
-  const complete = window.pieces.length > 0
-    && window.pieces.every((piece) => piece.dispatchStatus === 'dispatched');
-  return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold ${complete ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700'}`} data-testid={`status-window-dispatch-${window.id}`}>
-    {windowDispatchProgress(window)}
-  </span>;
-}
-
 function WindowDetailsDialog({ window, onClose }: { window: OrderWindow; onClose: () => void }) {
   const sourceLabel = window.source === 'confirmation'
     ? 'Added from Confirmation info'
@@ -1406,10 +1397,29 @@ function WindowDetailsDialog({ window, onClose }: { window: OrderWindow; onClose
 function PieceStatusList({ pieces }: { pieces: OrderWindow['pieces'] }) {
   if (pieces.length === 0) return <p className="mt-1 text-[10px] text-muted-foreground">Piece count not recorded</p>;
   return <div className="mt-1 flex max-w-48 flex-wrap gap-1">
-       {pieces.map((piece) => <span key={piece.id} className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${piece.status === 'ready' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-       {piece.kind === 'frame' ? 'F' : piece.kind === 'glass_shutter' ? 'GS' : 'MS'}{piece.pieceNo} {piece.status === 'ready' ? 'Ready' : 'Pending'}
-    </span>)}
+    {pieces.map((piece) => <PieceStatusChip key={piece.id} piece={piece} />)}
   </div>;
+}
+
+function PieceStatusChip({ piece }: { piece: OrderWindow['pieces'][number] }) {
+  const dispatched = piece.dispatchStatus === 'dispatched';
+  const label = dispatched ? 'Dispatched' : piece.status === 'ready' ? 'Ready' : 'Pending';
+  const tone = dispatched
+    ? 'bg-blue-100 text-blue-800'
+    : piece.status === 'ready'
+      ? 'bg-emerald-100 text-emerald-800'
+      : 'bg-amber-100 text-amber-800';
+  return <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${tone}`} data-testid={`status-window-piece-${piece.id}`}>
+    {piece.kind === 'frame' ? 'F' : piece.kind === 'glass_shutter' ? 'GS' : 'MS'}{piece.pieceNo} {label}
+  </span>;
+}
+
+function dispatchAwareStatus(value: string, pieces: OrderWindow['pieces']) {
+  if (!pieces.length) return value;
+  const dispatchedCount = pieces.filter((piece) => piece.dispatchStatus === 'dispatched').length;
+  if (dispatchedCount === pieces.length) return 'dispatched';
+  if (dispatchedCount > 0) return 'partially_dispatched';
+  return value;
 }
 
 function hasWindowShutterWork(window: OrderWindow) {
@@ -1432,11 +1442,11 @@ function WindowShutterStatus({ window }: { window: OrderWindow }) {
     return <span className="inline-flex rounded-md bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600">N/A</span>;
   }
   return <div>
-    <ReadinessPill value={window.shutterStatus} />
+    <ReadinessPill value={dispatchAwareStatus(window.shutterStatus, shutterPieces)} />
     <div className="mt-1 flex max-w-48 flex-wrap gap-1">
       {kinds.flatMap(({ kind, label, count }) => {
         const pieces = shutterPieces.filter((piece) => piece.kind === kind);
-        if (pieces.length) return pieces.map((piece) => <span key={piece.id} className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${piece.status === 'ready' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>{label}{piece.pieceNo} {piece.status === 'ready' ? 'Ready' : 'Pending'}</span>);
+        if (pieces.length) return pieces.map((piece) => <PieceStatusChip key={piece.id} piece={piece} />);
         if ((count ?? 0) <= 0) return [<span key={kind} className="rounded bg-slate-100 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600">{label} N/A</span>];
         return [<span key={kind} className="rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">{label} status not recorded</span>];
       })}
@@ -1445,13 +1455,27 @@ function WindowShutterStatus({ window }: { window: OrderWindow }) {
 }
 
 function ReadinessPill({ value }: { value: string }) {
-  const tone = value === OrderWindowReadiness.ready ? 'bg-emerald-100 text-emerald-800' : value === OrderWindowReadiness.in_progress ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
-  return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold capitalize ${tone}`}>{readable(value)}</span>;
+  const tone = value === 'dispatched' || value === 'partially_dispatched'
+    ? 'bg-blue-100 text-blue-800'
+    : value === OrderWindowReadiness.ready
+      ? 'bg-emerald-100 text-emerald-800'
+      : value === OrderWindowReadiness.in_progress
+        ? 'bg-amber-100 text-amber-800'
+        : 'bg-slate-100 text-slate-700';
+  const label = value === 'partially_dispatched' ? 'Partially dispatched' : readable(value);
+  return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold capitalize ${tone}`}>{label}</span>;
 }
 
 function GlassPill({ value }: { value: string }) {
-  const tone = value === OrderGlassStatus.received ? 'bg-emerald-100 text-emerald-800' : value === OrderGlassStatus.partial ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700';
-  return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold capitalize ${tone}`}>{readable(value)}</span>;
+  const tone = value === 'dispatched' || value === 'partially_dispatched'
+    ? 'bg-blue-100 text-blue-800'
+    : value === OrderGlassStatus.received
+      ? 'bg-emerald-100 text-emerald-800'
+      : value === OrderGlassStatus.partial
+        ? 'bg-amber-100 text-amber-800'
+        : 'bg-slate-100 text-slate-700';
+  const label = value === 'partially_dispatched' ? 'Partially dispatched' : readable(value);
+  return <span className={`inline-flex rounded-md px-2 py-1 text-[10px] font-bold capitalize ${tone}`}>{label}</span>;
 }
 
 function OverviewWindowList({ windows, confirmationWindows = [], orderMeshType }: {
@@ -1523,23 +1547,20 @@ function projectWindowReady(window: OrderWindow) {
 }
 
 function ProjectLotWindowsTable({ windows }: { windows: OrderWindow[] }) {
-  const shutterValue = (ready: number | null, total: number | null) =>
-    total == null || total === 0 ? 'N/A' : `${ready ?? 0}/${total} Ready`;
   if (!windows.length) return <p className="rounded-xl border border-dashed border-border bg-card p-6 text-center text-sm text-muted-foreground">No windows have been assigned to this lot yet.</p>;
   return <div className="overflow-x-auto rounded-xl border border-border bg-card">
     <table className="w-full min-w-[760px] text-left text-xs">
       <thead><tr className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-        <th className="px-3 py-3">Window</th><th className="px-3 py-3">Type</th><th className="px-3 py-3">Location</th><th className="px-3 py-3">Dispatch progress</th>
-        <th className="px-3 py-3">Frame status</th><th className="px-3 py-3">Glass shutter</th><th className="px-3 py-3">Mesh shutter</th>
+        <th className="px-3 py-3">Window</th><th className="px-3 py-3">Type</th><th className="px-3 py-3">Location</th>
+        <th className="px-3 py-3">Frame</th><th className="px-3 py-3">Shutter</th><th className="px-3 py-3">Glass</th>
       </tr></thead>
       <tbody>{windows.map((window) => <tr key={window.id} data-testid={`lot-window-${window.id}`}>
         <td className="px-3 py-3 font-bold">{window.windowNo}</td>
         <td className="px-3 py-3">{window.windowType || 'Not recorded'}</td>
         <td className="px-3 py-3">{window.location || 'Not recorded'}</td>
-        <td className="px-3 py-3"><WindowDispatchStatus window={window} /></td>
-        <td className="px-3 py-3"><ReadinessPill value={window.frameStatus} />{window.pendingReason && <p className="mt-1 text-[10px] text-amber-800">{window.pendingReason}</p>}</td>
-        <td className="px-3 py-3">{shutterValue(window.glassShutterReadyCount ?? null, window.glassShutterCount ?? null)}</td>
-        <td className="px-3 py-3">{shutterValue(window.meshShutterReadyCount ?? null, window.meshShutterCount ?? null)}</td>
+        <td className="px-3 py-3"><ReadinessPill value={dispatchAwareStatus(window.frameStatus, window.pieces.filter((piece) => piece.kind === 'frame'))} /><PieceStatusList pieces={window.pieces.filter((piece) => piece.kind === 'frame')} />{window.pendingReason && <p className="mt-1 text-[10px] text-amber-800">{window.pendingReason}</p>}</td>
+        <td className="px-3 py-3"><WindowShutterStatus window={window} /></td>
+        <td className="px-3 py-3"><GlassPill value={dispatchAwareStatus(window.glassStatus, window.pieces.filter((piece) => piece.kind === 'glass_shutter'))} /></td>
       </tr>)}</tbody>
     </table>
   </div>;

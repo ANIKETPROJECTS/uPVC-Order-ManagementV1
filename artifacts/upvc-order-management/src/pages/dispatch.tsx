@@ -551,7 +551,11 @@ export default function DispatchPage({ user }: { user: User }) {
     const needle = search.trim().toLocaleLowerCase();
     const filtered = orders.filter((order) => {
       const matchesSearch = !needle || [order.orderId, order.clientName, order.locationName].some((value) => value.toLocaleLowerCase().includes(needle));
-      return matchesSearch && (statusFilter === 'all' || order.dispatchStatus === statusFilter);
+      const matchesDispatchFilter = statusFilter === 'all'
+        || (statusFilter === 'dispatch-marked'
+          ? order.dispatchedPieces.length > 0
+          : order.dispatchStatus === statusFilter);
+      return matchesSearch && matchesDispatchFilter;
     });
     return filtered.sort((a, b) => {
       if (sort === 'updated-asc') return new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
@@ -637,7 +641,9 @@ export default function DispatchPage({ user }: { user: User }) {
               <label className="relative">
                 <span className="sr-only">Filter dispatch status</span>
                 <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="h-10 w-full appearance-none rounded-lg border border-input bg-background px-3 pr-8 text-xs font-medium outline-none focus:border-primary focus:ring-2 focus:ring-primary/10" data-testid="select-dispatch-filter">
-                  <option value="all">All dispatch statuses</option>{STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  <option value="all">All dispatch statuses</option>
+                  <option value="dispatch-marked">Dispatch Marked Orders</option>
+                  {STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
                 <ArrowDownUp size={13} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               </label>
